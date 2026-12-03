@@ -99,6 +99,7 @@ template<typename T> void publish_number_field(number::Number *number, const Sta
 
 void DieselHeaterBLE::loop() {
   const uint32_t now = millis();
+  this->supervise_link_(now);
   this->dispatch_delivery_events_();
   this->delivery_.tick(now, [this](const CommandFrame &frame) {
     CommandFrame writable_frame = frame;
@@ -111,7 +112,7 @@ void DieselHeaterBLE::loop() {
   this->try_clock_sync_(now);
 #endif
   if (this->lifecycle_.connected()) {
-    if (now - this->last_request_ >= 1000) {
+    if (now - this->last_request_ >= this->poll_interval_ms_) {
       const ProtocolDriver *driver = this->selection_.driver();
       if (driver != nullptr) {
         const CommandAdmission admission = this->lifecycle_.admit(capability_bits(Capability::STATUS), true);
@@ -255,6 +256,8 @@ void DieselHeaterBLE::on_notification_received(const std::vector<uint8_t> &data)
     return;
   }
   this->state_ = parsed;
+  this->last_frame_ms_ = millis();
+  this->staleness_reported_ = false;
   const ProtocolDriver *driver = this->selection_.driver();
   if (driver == nullptr) {
     return;
@@ -403,6 +406,35 @@ void DieselHeaterBLE::log_lifecycle_(const char *message) {
   ESP_LOGD(TAG, "%s", message);
 }
 
+void DieselHeaterBLE::supervise_link_(uint32_t now) {
+  // A reconnect that was requested by the staleness guard: re-enable the client
+  // only after the disconnect had time to run, otherwise the stack drops the
+  // request and the link stays dead until the next reboot.
+  if (this->reenable_pending_) {
+    if (static_cast<int32_t>(now - this->reconnect_at_ms_) < 0) return;
+    this->reenable_pending_ = false;
+    ESP_LOGI(TAG, "Stale link: re-enabling BLE client");
+    this->parent()->set_enabled(true);
+    return;
+  }
+  if (!this->lifecycle_.connected() || this->last_frame_ms_ == 0) return;
+  if (static_cast<uint32_t>(now - this->last_frame_ms_) <= this->state_timeout_ms_) return;
+  // The connection reports ESTABLISHED while the controller no longer answers:
+  // writes leave the ESP, no echo comes back, state stays frozen and every
+  // command burns its whole retry budget. Publish the truth once, then rebuild
+  // the link so notification registration is redone.
+  if (!this->staleness_reported_) {
+    this->staleness_reported_ = true;
+    ESP_LOGW(TAG, "No controller frame for %u ms; forcing BLE reconnect",
+             static_cast<unsigned>(now - this->last_frame_ms_));
+  }
+  this->clear_connection_state_();
+  this->node_state = esp32_ble_tracker::ClientState::DISCONNECTING;
+  this->parent()->set_enabled(false);
+  this->reenable_pending_ = true;
+  this->reconnect_at_ms_ = now + 2000;
+}
+
 void DieselHeaterBLE::clear_connection_state_() {
   this->delivery_.disconnect();
 #if defined(USE_ESP32) && defined(USE_TIME)
@@ -411,6 +443,8 @@ void DieselHeaterBLE::clear_connection_state_() {
   this->lifecycle_.disconnect();
   const AvailabilityMask unavailable_entities = this->availability_.disconnect();
   this->handle_ = 0;
+  this->last_frame_ms_ = 0;
+  this->staleness_reported_ = false;
   this->selection_.reset();
   this->state_.invalidate();
   this->last_request_ = 0;

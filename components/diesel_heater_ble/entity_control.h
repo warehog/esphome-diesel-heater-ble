@@ -58,7 +58,7 @@ class EntityControlPolicy {
  public:
   static constexpr float kMinTemperatureC = 8.0f;
   static constexpr float kMaxTemperatureC = 36.0f;
-  // The APK's raw parameter slider is integer -9..9 in the active reported
+  // The APK's integer parameter slider is -9..9 in the active reported
   // temperature unit. A static ESPHome number cannot change its traits when
   // the heater changes units, so this is the safe normalized-Celsius overlap.
   static constexpr float kMinTemperatureOffsetC = -5.0f;

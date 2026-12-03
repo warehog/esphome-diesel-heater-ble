@@ -40,6 +40,19 @@ For app-derived encrypted MD2/MD4 responses, the optional
 `number.temperature_offset` control exposes a conservative normalized
 `-5..5 °C` range; it is not hardware-verified.
 
+Command latency and link supervision are configurable:
+
+| option | default | meaning |
+|---|---|---|
+| `poll_interval` | `500ms` | status request cadence; the controller answers every request, so the app's one-second tick is not a device limit |
+| `ack_timeout` | `800ms` | how long one frame waits for its echoed command before it is resent |
+| `retries` | `1` | resends after a missed echo; the bound is `ack_timeout × (retries + 1)` per frame |
+| `state_timeout` | `15s` | silence with an established link that marks every entity unavailable and rebuilds the BLE link |
+
+A control no longer waits behind a poll that is already awaiting its echo: the
+poll is expendable and is dropped, so a command is written on the next loop
+pass.
+
 The four response formats and the shared request envelope are **app-derived**
 from AirHeaterBLE 1.20 and exercised with **synthetic** host tests. No raw BLE
 capture or compatible heater was available for this release, so no format,

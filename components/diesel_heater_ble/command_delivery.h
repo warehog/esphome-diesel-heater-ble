@@ -58,11 +58,27 @@ class CommandDelivery {
   static constexpr uint32_t kWriteCompletionTimeoutMs = 1000;
   static constexpr uint32_t kAcknowledgementTimeoutMs = 1500;
 
+  // The acknowledgement wait exists only because an echo can be missed. When
+  // the controller answers a command promptly a shorter wait and a single
+  // retry make a command visible seconds earlier; the defaults keep the
+  // conservative behaviour and the configuration may tighten them.
+  void set_timings(uint32_t ack_timeout_ms, uint8_t max_retries) {
+    this->ack_timeout_ms_ = ack_timeout_ms == 0 ? 1 : ack_timeout_ms;
+    this->max_retries_ = max_retries;
+  }
+
   DeliveryEnqueueResult enqueue_control(const CommandBatch &batch, uint32_t tag = 0) {
     // A not-yet-written poll has no user-visible effect, so a newly requested
-    // control replaces it. An already submitted poll remains in flight and is
-    // allowed to finish; no second write may overlap it.
-    if (this->phase_ == DeliveryPhase::IDLE) this->remove_pending_polls_();
+    // control replaces it. A poll that is already awaiting its echo is equally
+    // expendable: the frame carried no state change, and letting it hold the
+    // queue makes every command wait up to the full acknowledgement timeout.
+    // A poll whose write has not completed yet is left in flight, because a
+    // late write completion cannot be told apart from the next frame's.
+    if (this->phase_ == DeliveryPhase::IDLE) {
+      this->remove_pending_polls_();
+    } else if (this->phase_ == DeliveryPhase::AWAITING_ACK && !this->empty() && this->queue_[this->head_].poll) {
+      this->abandon_current_();
+    }
     return this->enqueue_(batch, false, tag);
   }
 
@@ -84,7 +100,7 @@ class CommandDelivery {
       this->block_transport_(DeliveryFailure::WRITE_COMPLETION_TIMEOUT);
       return;
     }
-    if (this->phase_ == DeliveryPhase::AWAITING_ACK && elapsed_(now, this->awaiting_since_) >= kAcknowledgementTimeoutMs) {
+    if (this->phase_ == DeliveryPhase::AWAITING_ACK && elapsed_(now, this->awaiting_since_) >= this->ack_timeout_ms_) {
       const std::size_t queued_before = this->size_;
       this->retry_or_fail_(DeliveryFailure::ACK_TIMEOUT);
       // A retry may immediately resubmit this same operation. A terminal
@@ -228,12 +244,24 @@ class CommandDelivery {
   }
 
   void retry_or_fail_(DeliveryFailure failure) {
-    if (this->retries_ < kMaxRetries) {
+    if (this->retries_ < this->max_retries_) {
       ++this->retries_;
       this->phase_ = DeliveryPhase::IDLE;
       return;
     }
     this->finish_current_(failure);
+  }
+
+  // Drops the current operation without reporting a failure. Only an expendable
+  // poll is treated this way: it carries no user-visible effect and has tag 0,
+  // so no completion event is owed to anyone.
+  void abandon_current_() {
+    if (this->empty()) return;
+    this->head_ = (this->head_ + 1) % kQueueCapacity;
+    --this->size_;
+    this->frame_index_ = 0;
+    this->retries_ = 0;
+    this->phase_ = DeliveryPhase::IDLE;
   }
 
   void advance_after_ack_() {
@@ -302,6 +330,8 @@ class CommandDelivery {
   std::size_t event_size_{0};
   uint8_t frame_index_{0};
   uint8_t retries_{0};
+  uint32_t ack_timeout_ms_{kAcknowledgementTimeoutMs};
+  uint8_t max_retries_{kMaxRetries};
   DeliveryPhase phase_{DeliveryPhase::IDLE};
   DeliveryFailure last_failure_{DeliveryFailure::NONE};
   uint32_t write_started_at_{0};

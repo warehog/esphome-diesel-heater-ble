@@ -174,10 +174,13 @@ void test_overflow_dependent_ordering_and_poll_fairness() {
   assert(awaiting_poll.enqueue_poll(batch({1})) == DeliveryEnqueueResult::POLL_SUPPRESSED);
   assert(awaiting_poll.enqueue_poll(batch({1})) == DeliveryEnqueueResult::POLL_SUPPRESSED);
   assert(awaiting_poll.enqueue_control(batch({4})) == DeliveryEnqueueResult::QUEUED);
-  assert(awaiting_poll.queued_operations() == 2);
-  acknowledge(awaiting_poll, clock, 1);
+  // A poll that already awaits its echo is expendable: it is dropped instead of
+  // holding the queue until its acknowledgement timeout, so the control is
+  // written on the next tick without waiting for the poll's echo.
+  assert(awaiting_poll.queued_operations() == 1);
   tick(awaiting_poll, clock, transport);
   assert(transport.writes.back()[4] == 4);
+  assert(awaiting_poll.phase() == DeliveryPhase::WRITE_PENDING);
 }
 
 void test_missing_write_completion_blocks_without_retry_and_disconnect_recovers() {

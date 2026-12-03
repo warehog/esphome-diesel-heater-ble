@@ -135,6 +135,24 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   HeaterState get_state() { return this->state_; }
   void set_protocol(ProtocolVariant protocol) { this->selection_.set_configured(protocol); }
   void set_passkey(uint16_t passkey) { this->passkey_ = passkey; }
+  // Status cadence. The controller answers a request immediately, so nothing
+  // in the device forces the app-derived one-second poll; it stays the default
+  // because it is the only cadence observed on real hardware, but a shorter
+  // interval shortens both the state age and the acknowledgement wait of every
+  // command.
+  void set_poll_interval(uint32_t interval_ms) {
+    this->poll_interval_ms_ = interval_ms == 0 ? 1 : interval_ms;
+  }
+  // A connected controller that stops answering leaves the ESP publishing its
+  // last snapshot forever: writes still leave the device, no echo returns, and
+  // every command burns its full retry budget. After this much silence the
+  // entities are made unavailable and the BLE link is rebuilt.
+  void set_state_timeout(uint32_t timeout_ms) {
+    this->state_timeout_ms_ = timeout_ms == 0 ? 1 : timeout_ms;
+  }
+  void set_command_timings(uint32_t ack_timeout_ms, uint8_t retries) {
+    this->delivery_.set_timings(ack_timeout_ms, retries);
+  }
 #if defined(USE_ESP32) && defined(USE_TIME)
   void set_time(time::RealTimeClock *time) { this->time_ = time; }
 #endif
@@ -148,6 +166,7 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
 #endif
   bool state_matches_current_command_(const HeaterState &state) const;
   void clear_connection_state_();
+  void supervise_link_(uint32_t now);
   void publish_unavailable_entities_(AvailabilityMask entities);
   void log_admission_rejection_(CommandAdmission result);
   void log_batch_rejection_(CommandResult result);
@@ -172,6 +191,12 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
 
   uint32_t last_request_{0};
   uint32_t last_update_{0};
+  uint32_t last_frame_ms_{0};
+  uint32_t poll_interval_ms_{1000};
+  uint32_t state_timeout_ms_{15000};
+  uint32_t reconnect_at_ms_{0};
+  bool reenable_pending_{false};
+  bool staleness_reported_{false};
   uint32_t last_rejection_log_{0};
   uint32_t last_lifecycle_log_{0};
   uint32_t last_delivery_log_{0};

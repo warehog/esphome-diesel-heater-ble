@@ -100,7 +100,7 @@ void test_disconnect_clears_discovery_idle_and_entity_generation() {
 void test_reconnect_needs_fresh_response_and_recovers_after_rapid_disconnect() {
   LifecycleSession session;
   AvailabilityGeneration availability;
-  assert(kAvailabilityEntityCount == 24);
+  assert(kAvailabilityEntityCount == 25);
   for (uint8_t index = 0; index < kAvailabilityEntityCount; ++index) {
     availability.register_entity(static_cast<AvailabilityEntity>(index));
   }
