@@ -46,10 +46,11 @@ jobs:
           GITEA_TOKEN: ${{ github.token }}
         run: |
           if git -c "http.extraHeader=Authorization: token ${GITEA_TOKEN}" \
-                 clone --depth 1 https://gitea.postio.pl/postio/esphome.git /tmp/probe 2>&1; then
+                 clone --depth 1 https://gitea.postio.pl/postio/esphome.git /tmp/probe; then
             echo "CROSSREPO_READ=ok"
           else
             echo "CROSSREPO_READ=denied"
+            exit 1
           fi
 
   firmware:
