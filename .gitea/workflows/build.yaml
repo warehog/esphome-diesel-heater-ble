@@ -38,21 +38,6 @@ jobs:
           cd src
           make host-test
 
-      # Temporary probe: does the job token read ANOTHER private repository on
-      # this instance? Determines whether postio/esphome can fetch the component
-      # over git without a stored secret.
-      - name: Probe cross-repo read
-        env:
-          GITEA_TOKEN: ${{ github.token }}
-        run: |
-          if git -c "http.extraHeader=Authorization: token ${GITEA_TOKEN}" \
-                 clone --depth 1 https://gitea.postio.pl/postio/esphome.git /tmp/probe; then
-            echo "CROSSREPO_READ=ok"
-          else
-            echo "CROSSREPO_READ=denied"
-            exit 1
-          fi
-
   firmware:
     runs-on: ubuntu-latest
     container:
