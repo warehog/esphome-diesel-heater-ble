@@ -1,0 +1,64 @@
+name: Build firmware from the published component
+
+on:
+  push:
+    branches:
+      - ai-refactor
+      - fix/command-latency-and-link-supervision
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm-slim
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake make g++ ca-certificates git
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Native protocol tests
+        run: make host-test
+
+  firmware:
+    runs-on: ubuntu-latest
+    container:
+      image: esphome/esphome:2026.8.1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # The two steps below deliberately do NOT use ./components from the
+      # checkout: .ci/esphome-remote.yaml declares the component as a git
+      # source pointing at this Gitea instance, so a green build proves that
+      # postio/esphome can consume the published revision remotely.
+      - name: Validate configuration (component fetched over git)
+        env:
+          GITEA_USER: postio-ai-bot
+          GITEA_TOKEN: ${{ github.token }}
+          GITEA_REF: ${{ github.ref_name }}
+        run: esphome config .ci/esphome-remote.yaml
+
+      - name: Compile ESP32 firmware
+        env:
+          GITEA_USER: postio-ai-bot
+          GITEA_TOKEN: ${{ github.token }}
+          GITEA_REF: ${{ github.ref_name }}
+        run: |
+          esphome compile .ci/esphome-remote.yaml
+          ls -l /tmp/diesel-heater-esphome-remote/build/firmware.ota.bin \
+                /tmp/diesel-heater-esphome-remote/build/firmware.factory.bin
+
+      - name: Upload firmware
+        uses: christopherhx/gitea-upload-artifact@v4
+        with:
+          name: diesel-heater-firmware
+          path: |
+            /tmp/diesel-heater-esphome-remote/build/firmware.ota.bin
+            /tmp/diesel-heater-esphome-remote/build/firmware.factory.bin
