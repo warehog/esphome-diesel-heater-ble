@@ -1,0 +1,54 @@
+name: Build firmware from the published component
+
+on:
+  push:
+    branches: [ ai-refactor, main, 'fix/**' ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Native protocol tests
+        run: make host-test
+
+  firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ESPHome
+        run: pip install --disable-pip-version-check esphome==2026.8.1
+
+      # The component is fetched over git from this repository rather than
+      # taken from ./components, so a green run proves the published revision
+      # is consumable remotely.
+      - name: Validate configuration (component fetched over git)
+        env:
+          COMPONENT_REF: ${{ github.ref_name }}
+        run: esphome config .ci/esphome-github.yaml
+
+      - name: Compile ESP32 firmware
+        env:
+          COMPONENT_REF: ${{ github.ref_name }}
+        run: |
+          esphome compile .ci/esphome-github.yaml
+          sha256sum .esphome/build/github-ci/firmware.ota.bin
+          ls -l .esphome/build/github-ci/firmware.ota.bin \
+                .esphome/build/github-ci/firmware.factory.bin
+
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: diesel-heater-firmware
+          path: |
+            .esphome/build/github-ci/firmware.ota.bin
+            .esphome/build/github-ci/firmware.factory.bin
+          if-no-files-found: error
