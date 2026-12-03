@@ -22,7 +22,7 @@ logger:
 external_components:
   - source:
       type: git
-      url: http://gitea:3000/postio/esphome-diesel-heater-ble.git
+      url: https://gitea.postio.pl/postio/esphome-diesel-heater-ble.git
       ref: !env_var GITEA_REF ai-refactor
       username: !env_var GITEA_USER
       password: !env_var GITEA_TOKEN
