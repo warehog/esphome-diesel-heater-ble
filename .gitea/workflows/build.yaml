@@ -43,11 +43,14 @@ jobs:
     container:
       image: esphome/esphome:2026.8.1
     steps:
-      - name: Ensure git is present
+      - name: Ensure git and node are present
         run: |
-          if command -v apk >/dev/null; then apk add --no-cache git;
-          elif command -v apt-get >/dev/null; then apt-get update && apt-get install -y --no-install-recommends git; fi
-          git --version
+          if command -v apt-get >/dev/null; then
+            apt-get update && apt-get install -y --no-install-recommends git nodejs ca-certificates
+          elif command -v apk >/dev/null; then
+            apk add --no-cache git nodejs
+          fi
+          git --version; node --version
 
       - name: Clone repository
         env:
@@ -78,10 +81,12 @@ jobs:
         run: |
           cd src
           esphome compile .ci/esphome-remote.yaml
+          sha256sum /tmp/diesel-heater-esphome-remote/build/firmware.ota.bin
           ls -l /tmp/diesel-heater-esphome-remote/build/firmware.ota.bin \
                 /tmp/diesel-heater-esphome-remote/build/firmware.factory.bin
 
       - name: Upload firmware
+        continue-on-error: true
         uses: christopherhx/gitea-upload-artifact@v4
         with:
           name: diesel-heater-firmware
