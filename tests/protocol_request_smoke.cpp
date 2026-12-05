@@ -96,5 +96,23 @@ int main() {
   const auto *md4_driver = ProtocolRegistry::find(ProtocolVariant::MD4_AA66_ENCRYPTED);
   assert(md4_driver != nullptr);
   assert(md4_driver->temperature_offset_c(state, 1234, 0.0f).sendable());
+
+  // Full automatic (constant-temperature start/stop) is its own command 18 and
+  // must not touch the manual/thermostat operating mode.
+  {
+    HeaterState auto_state{};
+    auto_state.valid = true;
+    const auto batch = driver->automatic_heating(auto_state, 1234, true);
+    assert(batch.sendable());
+    const CommandFrame *frame = batch.frame_at(0);
+    assert((*frame)[4] == 18);
+    assert((*frame)[5] == 1);
+    assert((*frame)[6] == 0);
+    const auto off_batch = driver->automatic_heating(auto_state, 1234, false);
+    assert(off_batch.sendable() && (*off_batch.frame_at(0))[5] == 0);
+    auto_state.automatic_heating_enabled = {true, true};
+    assert(driver->automatic_heating(auto_state, 1234, true).result() == CommandResult::NO_CHANGE);
+    assert(driver->automatic_heating(auto_state, 1234, false).sendable());
+  }
   return 0;
 }

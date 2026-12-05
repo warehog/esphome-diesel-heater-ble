@@ -460,6 +460,7 @@ void DieselHeaterBLE::clear_connection_state_() {
 #endif
 #if defined(USE_ESP32) && defined(USE_SWITCH)
   if (this->power_switch_ != nullptr) this->power_switch_->set_has_state(false);
+  if (this->automatic_heating_switch_ != nullptr) this->automatic_heating_switch_->set_has_state(false);
 #endif
   if (unavailable_entities != 0) this->publish_unavailable_entities_(unavailable_entities);
 }
@@ -561,6 +562,10 @@ void DieselHeaterBLE::update_sensors(const HeaterState &new_state) {
       this->power_switch_->state != new_state.power.value) {
     this->power_switch_->publish_state(new_state.power.value);
   }
+  if (this->automatic_heating_switch_ != nullptr && new_state.automatic_heating_enabled.valid &&
+      this->automatic_heating_switch_->state != new_state.automatic_heating_enabled.value) {
+    this->automatic_heating_switch_->publish_state(new_state.automatic_heating_enabled.value);
+  }
 #endif
   this->lifecycle_.mark_entities_published();
   this->availability_.mark_published();
@@ -596,6 +601,17 @@ EntityCommandResult DieselHeaterBLE::on_temperature_offset_number(float value, u
   // later parsed heater response is published.
   const uint32_t tag = transaction_id == 0 ? kTemperatureOffsetDeliveryTag : transaction_id;
   return this->dispatch_command_(admission, &batch, tag);
+}
+
+EntityCommandResult DieselHeaterBLE::on_automatic_heating_switch(bool state, uint32_t transaction_id) {
+  const ProtocolDriver *driver = this->selection_.driver();
+  if (driver == nullptr) return EntityCommandResult::DRIVER_UNAVAILABLE;
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::AUTOMATIC_HEATING, state ? 1.0f : 0.0f);
+  if (admission != EntityCommandResult::QUEUED) {
+    return this->dispatch_command_(admission, nullptr);
+  }
+  const CommandBatch batch = driver->automatic_heating(this->state_, this->passkey_, state);
+  return this->dispatch_command_(admission, &batch, transaction_id);
 }
 
 EntityCommandResult DieselHeaterBLE::on_power_switch(bool state, uint32_t transaction_id) {
