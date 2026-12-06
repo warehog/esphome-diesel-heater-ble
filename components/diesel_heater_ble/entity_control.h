@@ -16,6 +16,10 @@ enum class EntityOperation : uint8_t {
   MANUAL_LEVEL,
   TEMPERATURE_C,
   TEMPERATURE_OFFSET_C,
+  // The controller's own constant-temperature start/stop (full automatic):
+  // unlike the thermostat mode it is allowed to switch the burner off entirely
+  // and restart it after the cabin cools down.
+  AUTOMATIC_HEATING,
 };
 
 // The delivery FIFO preserves the source of a control so a final asynchronous
@@ -75,6 +79,7 @@ class EntityControlPolicy {
       case EntityOperation::TEMPERATURE_C:
         return capability_bits(Capability::MODE) | Capability::SET_TEMPERATURE;
       case EntityOperation::TEMPERATURE_OFFSET_C:
+      case EntityOperation::AUTOMATIC_HEATING:
         return capability_bits(Capability::EXTENDED_SETTINGS);
     }
     return capability_bits(Capability::NONE);
@@ -113,6 +118,8 @@ class EntityControlPolicy {
         return valid_temperature_c(value);
       case EntityOperation::TEMPERATURE_OFFSET_C:
         return valid_temperature_offset_c(value);
+      case EntityOperation::AUTOMATIC_HEATING:
+        return true;
     }
     return false;
   }

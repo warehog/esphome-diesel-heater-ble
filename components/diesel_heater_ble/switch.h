@@ -17,6 +17,16 @@ class PowerSwitch : public switch_::Switch, public Parented<DieselHeaterBLE> {
   void write_state(bool state) override { this->parent_->on_power_switch(state); }
 };
 
+// Constant-temperature start/stop (the controller's own "full automatic").
+// Turning it off leaves the thermostat/manual mode untouched.
+class AutomaticHeatingSwitch : public switch_::Switch, public Parented<DieselHeaterBLE> {
+ public:
+  AutomaticHeatingSwitch() = default;
+
+ protected:
+  void write_state(bool state) override { this->parent_->on_automatic_heating_switch(state); }
+};
+
 }  // namespace diesel_heater_ble
 }  // namespace esphome
 

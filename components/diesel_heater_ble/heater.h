@@ -117,8 +117,12 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   // Switch setter
 #if defined(USE_ESP32) && defined(USE_SWITCH)
   void set_power_switch(switch_::Switch *sw) { power_switch_ = sw; }
+  void set_automatic_heating_switch(switch_::Switch *sw) { automatic_heating_switch_ = sw; }
 #endif
   EntityCommandResult on_power_switch(bool state, uint32_t transaction_id = 0);
+  // Full automatic: the controller may shut the burner down and restart it,
+  // unlike the thermostat mode which only modulates down to the lowest level.
+  EntityCommandResult on_automatic_heating_switch(bool state, uint32_t transaction_id = 0);
 
   // Climate checks a complete strategy before it constructs a multi-command
   // sequence, so unsupported capabilities cannot produce partial controls.
@@ -253,6 +257,7 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
 
 #if defined(USE_ESP32) && defined(USE_SWITCH)
   switch_::Switch *power_switch_{};
+  switch_::Switch *automatic_heating_switch_{};
 #endif
 
 #if defined(USE_ESP32) && defined(USE_CLIMATE)
