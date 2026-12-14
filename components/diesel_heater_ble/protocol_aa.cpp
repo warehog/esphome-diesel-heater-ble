@@ -217,6 +217,12 @@ CommandBatch AAProtocolDriver::temperature_c(const HeaterState &state, uint16_t 
   return mode_then_value_(state, passkey, OperatingMode::THERMOSTAT, AACommand::VALUE, wire_temperature, matches);
 }
 
+CommandBatch AAProtocolDriver::automatic_heating(const HeaterState &state, uint16_t passkey, bool enabled) const {
+  if (state.automatic_heating_enabled.valid && state.automatic_heating_enabled.value == enabled)
+    return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  return command_(passkey, AACommand::AUTOMATIC_HEATING, enabled ? 1 : 0);
+}
+
 CommandBatch AAProtocolDriver::temperature_offset_c(const HeaterState &state, uint16_t passkey,
                                                      float temperature_offset_c) const {
   // App-derived parameter UI: the raw control is an integer slider from -9

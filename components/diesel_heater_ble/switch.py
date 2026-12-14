@@ -14,6 +14,10 @@ CONFIG_SCHEMA = cv.Schema(
             diesel_heater_ble_ns.class_("PowerSwitch", switch.Switch),
             icon="mdi:power",
         ),
+        cv.Optional("automatic_heating"): switch.switch_schema(
+            diesel_heater_ble_ns.class_("AutomaticHeatingSwitch", switch.Switch),
+            icon="mdi:thermostat-auto",
+        ),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -21,7 +25,7 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     parent = await cg.get_variable(config[CONF_DIESEL_HEATER_BLE])
 
-    for switch_type in ["power"]:
+    for switch_type in ["power", "automatic_heating"]:
         if conf := config.get(switch_type):
             sw_var = await switch.new_switch(conf)
             await cg.register_parented(sw_var, parent)

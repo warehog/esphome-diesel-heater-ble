@@ -26,6 +26,9 @@ class ProtocolDriver {
   virtual CommandBatch manual_level(const HeaterState &state, uint16_t passkey, uint8_t level) const = 0;
   virtual CommandBatch temperature_c(const HeaterState &state, uint16_t passkey, float temperature_c) const = 0;
   virtual CommandBatch temperature_offset_c(const HeaterState &state, uint16_t passkey, float temperature_offset_c) const = 0;
+  // Constant-temperature start/stop (full automatic) - independent of the
+  // manual/thermostat operating mode.
+  virtual CommandBatch automatic_heating(const HeaterState &state, uint16_t passkey, bool enabled) const = 0;
 };
 
 // This registry is the sole response-driver selection path. It contains a
