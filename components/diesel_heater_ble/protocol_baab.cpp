@@ -70,6 +70,10 @@ ParseResult BaabProtocolDriver::parse(const std::vector<uint8_t> &raw, HeaterSta
   parsed.valid = true;
   parsed.variant = ProtocolVariant::BAAB_ABBA;
   parsed.acknowledged_command = {raw[3], true};
+  // The status frame does not carry the hysteresis offsets; keep the last
+  // values received in the DC configuration reply.
+  parsed.startup_offset = state.startup_offset;
+  parsed.shutdown_offset = state.shutdown_offset;
 
   const uint8_t status = raw[4];
   const uint8_t mode = raw[5];

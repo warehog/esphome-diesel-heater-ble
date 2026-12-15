@@ -125,6 +125,12 @@ int main() {
     assert(state.power.valid && state.power.value);  // status fields survived
     assert(state.supply_voltage_v.valid && state.supply_voltage_v.value == 13.0f);
 
+    // The next status frame must not wipe the offsets received from DC.
+    const auto cc = hex("abba11cc02011e010d0010200100000000000000" "00");
+    assert(driver.parse(cc, state) == ParseResult::OK);
+    assert(state.startup_offset.valid && state.startup_offset.value == 6);
+    assert(state.shutdown_offset.valid && state.shutdown_offset.value == 9);
+
     const CommandBatch start = driver.startup_offset(state, 0, 7);
     assert(start.sendable());
     const CommandFrame *sf = start.frame_at(0);
