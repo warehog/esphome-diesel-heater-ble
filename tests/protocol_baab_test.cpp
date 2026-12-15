@@ -64,6 +64,12 @@ int main() {
     assert(thermostat.operating_mode.valid && thermostat.operating_mode.value == OperatingMode::THERMOSTAT);
     assert(thermostat.target_temperature_c.valid && thermostat.target_temperature_c.value == 22.0f);
     assert(!thermostat.manual_level.valid);
+    // Cooling (02) and pause (06) are states where the burner is already off.
+    HeaterState cooling{};
+    const auto cooling_frame = hex("abba11cc" "02" "01" "16" "03" "01" "0c" "00" "36" "001a" "00" "00" "0000" "0000" "bb");
+    assert(driver.parse(cooling_frame, cooling) == ParseResult::OK);
+    assert(cooling.power.valid && !cooling.power.value);
+    assert(cooling.raw_running_state.valid && cooling.raw_running_state.value == 2);
     assert(state.automatic_heating_enabled.valid && state.automatic_heating_enabled.value);
     assert(state.supply_voltage_v.valid && state.supply_voltage_v.value == 20.0f);
     assert(state.cabin_temperature_c.valid && state.cabin_temperature_c.value == 18.0f);

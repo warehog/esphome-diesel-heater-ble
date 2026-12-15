@@ -54,8 +54,11 @@ ParseResult BaabProtocolDriver::parse(const std::vector<uint8_t> &raw, HeaterSta
   const uint8_t mode = raw[5];
   const bool fault = mode == 0xFF;
   // Status codes: 00 off, 01 heating, 02 cooling down, 04 ventilation, 06 pause.
+  // Only heating and ventilation count as "on": 02 and 06 are the tail of a
+  // stop (or the idle between thermostat cycles) and the controller can sit
+  // in them for minutes, so a switch waiting for 00 would look stuck on.
   parsed.raw_running_state = {status, true};
-  parsed.power = {status != 0x00, true};
+  parsed.power = {status == 0x01 || status == 0x04, true};
   parsed.raw_running_step = {status, true};
   parsed.legacy_ui_heating = {status == 0x01, true};
   parsed.error_code = {static_cast<uint8_t>(fault ? raw[6] : 0), true};
