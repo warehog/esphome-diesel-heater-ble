@@ -73,10 +73,10 @@ async def to_code(config):
     cg.add(var.set_poll_interval(config[CONF_POLL_INTERVAL].total_milliseconds))
     cg.add(var.set_state_timeout(config[CONF_STATE_TIMEOUT].total_milliseconds))
     cg.add(var.set_command_timings(config[CONF_ACK_TIMEOUT].total_milliseconds, config[CONF_RETRIES]))
-    cg.add(var.set_service_uuid(config[CONF_SERVICE_UUID]))
-    cg.add(var.set_characteristic_uuid(config[CONF_CHARACTERISTIC_UUID]))
+    cg.add(var.set_service_uuid(str(config[CONF_SERVICE_UUID])))
+    cg.add(var.set_characteristic_uuid(str(config[CONF_CHARACTERISTIC_UUID])))
     if CONF_WRITE_UUID in config:
-        cg.add(var.set_write_uuid(config[CONF_WRITE_UUID]))
+        cg.add(var.set_write_uuid(str(config[CONF_WRITE_UUID])))
     if CONF_TIME_ID in config:
         clock = await cg.get_variable(config[CONF_TIME_ID])
         cg.add(var.set_time(clock))
