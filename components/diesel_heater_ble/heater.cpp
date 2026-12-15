@@ -400,11 +400,13 @@ void DieselHeaterBLE::on_notification_received(const std::vector<uint8_t> &data)
 
 float DieselHeaterBLE::min_target_temperature_c() const {
   const ProtocolDriver *driver = this->selection_.driver();
+  if (driver == nullptr) driver = this->selection_.configured_driver();
   return driver != nullptr ? driver->min_target_temperature_c() : EntityControlPolicy::kMinTemperatureC;
 }
 
 float DieselHeaterBLE::max_target_temperature_c() const {
   const ProtocolDriver *driver = this->selection_.driver();
+  if (driver == nullptr) driver = this->selection_.configured_driver();
   return driver != nullptr ? driver->max_target_temperature_c() : EntityControlPolicy::kMaxTemperatureC;
 }
 

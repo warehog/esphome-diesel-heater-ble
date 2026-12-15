@@ -82,6 +82,11 @@ class ProtocolSelection {
   }
 
   const ProtocolDriver *driver() const { return this->driver_; }
+  // Driver of an explicitly configured protocol, usable before the first
+  // response resolves the variant (e.g. for entity traits at setup).
+  const ProtocolDriver *configured_driver() const {
+    return this->configured_ == ProtocolVariant::UNKNOWN ? nullptr : ProtocolRegistry::find(this->configured_);
+  }
   ProtocolVariant configured() const { return this->configured_; }
   bool should_probe() const { return this->driver_ == nullptr && this->probes_sent_ < kMaxDiscoveryProbes; }
   bool timed_out() const { return this->driver_ == nullptr && this->probes_sent_ >= kMaxDiscoveryProbes; }
