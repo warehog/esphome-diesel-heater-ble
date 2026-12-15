@@ -106,7 +106,8 @@ int main() {
     assert((*to_thermostat.frame_at(1))[3] == 0xDB && (*to_thermostat.frame_at(1))[4] == 23);
   }
 
-  // Power on is the "heat" code; no-change when already in that state.
+  // Heat is a toggle: starting and stopping send the same A1 frame, and the
+  // direction comes from the reported state. No-change when already there.
   {
     HeaterState state{};
     state.valid = true;
@@ -114,7 +115,11 @@ int main() {
     const CommandBatch on = driver.power(state, 0, true);
     assert(on.sendable() && (*on.frame_at(0))[4] == 0xA1);
     state.power = {true, true};
+    const CommandBatch off = driver.power(state, 0, false);
+    assert(off.sendable() && (*off.frame_at(0))[4] == 0xA1);
     assert(driver.power(state, 0, true).result() == CommandResult::NO_CHANGE);
+    state.power = {false, true};
+    assert(driver.power(state, 0, false).result() == CommandResult::NO_CHANGE);
   }
   return 0;
 }

@@ -26,8 +26,9 @@ constexpr uint8_t kSubHighAltitude = 0xA5;
 constexpr uint8_t kSubAuto = 0xA6;        // openOnAuto (auto start/stop)
 constexpr uint8_t kSubModeManual = 0xAC;  // sent by switchMode when in thermostat
 constexpr uint8_t kSubModeThermostat = 0xAD;  // sent by switchMode when in manual
-constexpr uint8_t kSubStop = 0xA0;        // not used by the app; probe for off
 
+// Heat is a TOGGLE: one A1 frame starts heating and, sent while heating, begins
+// the controlled cooldown. There is no separate off code (A0 does nothing).
 constexpr uint8_t kCmdStatus = 0xCC;
 constexpr uint8_t kCmdSetTemperature = 0xDB;
 
@@ -120,8 +121,10 @@ CommandBatch BaabProtocolDriver::power(const HeaterState &state, uint16_t passke
   (void) passkey;
   if (!state.valid || !state.power.valid) return CommandBatch::with_result(CommandResult::STATE_UNAVAILABLE);
   if (state.power.value == enabled) return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  // A1 is a toggle: the same frame starts heating and stops it. The state we
+  // read decides the direction, so no separate "off" code exists or is needed.
   CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
-  batch.append(baab_frame_(kCmdControl, enabled ? kSubHeatOn : kSubStop, 0x00, 0x00));
+  batch.append(baab_frame_(kCmdControl, kSubHeatOn, 0x00, 0x00));
   return batch;
 }
 
