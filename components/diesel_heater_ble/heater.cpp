@@ -189,10 +189,17 @@ void DieselHeaterBLE::loop() {
             const CommandBatch config = driver->config_query();
             if (config.sendable()) {
               const DeliveryEnqueueResult config_result = this->delivery_.enqueue_poll(config);
-              if (config_result == DeliveryEnqueueResult::QUEUED || config_result == DeliveryEnqueueResult::POLL_SUPPRESSED)
-                this->last_config_poll_ = now;
               this->log_delivery_enqueue_(config_result);
-              config_requested = true;
+              if (config_result == DeliveryEnqueueResult::QUEUED) {
+                this->last_config_poll_ = now;
+                this->last_request_ = now;
+                config_requested = true;
+              } else if (config_result == DeliveryEnqueueResult::TRANSPORT_BLOCKED) {
+                this->last_config_poll_ = now;
+                config_requested = true;
+              }
+              // POLL_SUPPRESSED: the link was busy with a status poll; leave
+              // the deadline untouched and take the next idle slot.
             } else {
               this->last_config_poll_ = now;
             }
