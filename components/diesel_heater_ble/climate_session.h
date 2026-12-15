@@ -172,12 +172,14 @@ class ClimateControlRuntime {
            static_cast<uint32_t>(now - this->last_external_temperature_ms_) <= timeout_ms;
   }
 
-  static ClimateConfirmedProjection project_confirmed_state(bool power_valid, bool power, bool legacy_heating_valid,
-                                                            bool legacy_heating, bool target_valid, float target_c) {
+  static ClimateConfirmedProjection project_confirmed_state(
+      bool power_valid, bool power, bool legacy_heating_valid, bool legacy_heating, bool target_valid, float target_c,
+      float min_target_c = EntityControlPolicy::kMinTemperatureC,
+      float max_target_c = EntityControlPolicy::kMaxTemperatureC) {
     ClimateConfirmedProjection projection;
     projection.mode_heat = power_valid && power;
     projection.action_heating = projection.mode_heat && legacy_heating_valid && legacy_heating;
-    projection.target_available = target_valid && EntityControlPolicy::valid_temperature_c(target_c);
+    projection.target_available = target_valid && EntityControlPolicy::valid_temperature_c(target_c, min_target_c, max_target_c);
     if (projection.target_available) projection.target_temperature_c = target_c;
     return projection;
   }

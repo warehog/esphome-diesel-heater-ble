@@ -39,6 +39,11 @@ class ProtocolDriver {
   virtual CommandBatch altitude_unit(const HeaterState &state, uint16_t passkey, AltitudeUnit unit) const = 0;
   virtual CommandBatch startup_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const = 0;
   virtual CommandBatch shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const = 0;
+
+  // Thermostat setpoint range in Celsius. The AA family accepts 8..36; the
+  // AirHeaterCC (BAAB) controller accepts setpoints down to 5.
+  virtual float min_target_temperature_c() const = 0;
+  virtual float max_target_temperature_c() const = 0;
 };
 
 // This registry is the sole response-driver selection path. It contains a

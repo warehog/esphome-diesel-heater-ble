@@ -29,6 +29,10 @@ class BaabProtocolDriver : public ProtocolDriver {
   CommandBatch altitude_unit(const HeaterState &state, uint16_t passkey, AltitudeUnit unit) const override;
   CommandBatch startup_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const override;
   CommandBatch shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const override;
+  // The FDik U7 thermostat accepts setpoints from 5 C (observed on the device);
+  // the upper bound stays the shared 36 C until the controller proves higher.
+  float min_target_temperature_c() const override { return 5.0f; }
+  float max_target_temperature_c() const override { return 36.0f; }
 
   static bool looks_like_baab(const std::vector<uint8_t> &raw);
 };

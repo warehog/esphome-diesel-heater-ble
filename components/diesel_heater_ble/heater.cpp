@@ -111,6 +111,12 @@ void DieselHeaterBLE::setup() {
     this->heater_mac_ = this->parent()->get_address();
   }
   this->publish_heater_mac_();
+#if defined(USE_ESP32) && defined(USE_NUMBER)
+  if (this->set_temp_number_ != nullptr) {
+    this->set_temp_number_->traits.set_min_value(this->min_target_temperature_c());
+    this->set_temp_number_->traits.set_max_value(this->max_target_temperature_c());
+  }
+#endif
 #if defined(USE_ESP32) && defined(USE_SWITCH)
   if (this->bluetooth_switch_ != nullptr) this->bluetooth_switch_->publish_state(true);
 #endif
@@ -388,9 +394,25 @@ void DieselHeaterBLE::on_notification_received(const std::vector<uint8_t> &data)
   this->last_update_ = now;
 }
 
+float DieselHeaterBLE::min_target_temperature_c() const {
+  const ProtocolDriver *driver = this->selection_.driver();
+  return driver != nullptr ? driver->min_target_temperature_c() : EntityControlPolicy::kMinTemperatureC;
+}
+
+float DieselHeaterBLE::max_target_temperature_c() const {
+  const ProtocolDriver *driver = this->selection_.driver();
+  return driver != nullptr ? driver->max_target_temperature_c() : EntityControlPolicy::kMaxTemperatureC;
+}
+
 EntityCommandResult DieselHeaterBLE::admit_command_(EntityOperation operation, float value) {
+  // The setpoint range depends on the protocol: AA starts at 8 C, BAAB at 5 C.
+  const bool value_valid =
+      operation == EntityOperation::TEMPERATURE_C
+          ? EntityControlPolicy::valid_temperature_c(value, this->min_target_temperature_c(),
+                                                     this->max_target_temperature_c())
+          : EntityControlPolicy::valid(operation, value);
   const CommandAdmission admission =
-      this->lifecycle_.admit(EntityControlPolicy::required_capabilities(operation), EntityControlPolicy::valid(operation, value));
+      this->lifecycle_.admit(EntityControlPolicy::required_capabilities(operation), value_valid);
   if (admission != CommandAdmission::READY) this->log_admission_rejection_(admission);
   return EntityControlPolicy::from_admission(admission);
 }

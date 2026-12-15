@@ -104,6 +104,16 @@ int main() {
     assert(to_thermostat.sendable() && to_thermostat.size() == 2);
     assert((*to_thermostat.frame_at(0))[4] == 0xAD);
     assert((*to_thermostat.frame_at(1))[3] == 0xDB && (*to_thermostat.frame_at(1))[4] == 23);
+
+    // Setpoint range: 5 C is accepted by the FDik U7 thermostat, 4 is not.
+    assert(driver.min_target_temperature_c() == 5.0f);
+    assert(driver.max_target_temperature_c() == 36.0f);
+    const CommandBatch five = driver.temperature_c(state, 0, 5.0f);
+    assert(five.sendable());
+    const CommandBatch four = driver.temperature_c(state, 0, 4.0f);
+    assert(four.result() == CommandResult::INVALID_VALUE);
+    const CommandBatch high = driver.temperature_c(state, 0, 37.0f);
+    assert(high.result() == CommandResult::INVALID_VALUE);
   }
 
   // Config query (DC) and the offsets reply, which merges onto the current

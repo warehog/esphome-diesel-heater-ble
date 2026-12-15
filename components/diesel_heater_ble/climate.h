@@ -58,6 +58,9 @@ class DieselHeaterClimate : public climate::Climate, public Component {
   bool refresh_using_external_(uint32_t now);
   bool climate_strategy_ready_(ClimateStrategy strategy, const char *context) const;
   float control_target_temperature_() const;
+  // Protocol-specific setpoint range (AA 8..36 C, BAAB from 5 C).
+  float min_target_temperature_c_() const;
+  float max_target_temperature_c_() const;
   bool begin_control_(const ClimateAutomationIntent &candidate);
   bool accept_control_(EntityCommandResult result);
   void commit_control_();

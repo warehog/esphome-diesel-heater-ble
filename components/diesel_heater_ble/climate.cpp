@@ -17,8 +17,6 @@ namespace diesel_heater_ble {
 static const char *TAG = "diesel_heater_climate";
 static const char *const MANUAL_LEVEL_MODES[] = {"Level 1", "Level 2", "Level 3", "Level 4", "Level 5",
                                                   "Level 6", "Level 7", "Level 8", "Level 9", "Level 10"};
-static constexpr float CLIMATE_MIN_TARGET_C = EntityControlPolicy::kMinTemperatureC;
-static constexpr float CLIMATE_MAX_TARGET_C = EntityControlPolicy::kMaxTemperatureC;
 static constexpr float CLIMATE_DEFAULT_TARGET_C = 20.0f;
 
 static bool parse_manual_level(StringRef mode, uint8_t &level) {
@@ -74,10 +72,21 @@ bool DieselHeaterClimate::climate_strategy_ready_(ClimateStrategy strategy, cons
   return false;
 }
 
+float DieselHeaterClimate::min_target_temperature_c_() const {
+  return this->heater_ != nullptr ? this->heater_->min_target_temperature_c() : EntityControlPolicy::kMinTemperatureC;
+}
+
+float DieselHeaterClimate::max_target_temperature_c_() const {
+  return this->heater_ != nullptr ? this->heater_->max_target_temperature_c() : EntityControlPolicy::kMaxTemperatureC;
+}
+
 float DieselHeaterClimate::control_target_temperature_() const {
-  if (EntityControlPolicy::valid_temperature_c(this->control_runtime_.intent().target_temperature_c))
+  if (EntityControlPolicy::valid_temperature_c(this->control_runtime_.intent().target_temperature_c,
+                                               this->min_target_temperature_c_(), this->max_target_temperature_c_()))
     return this->control_runtime_.intent().target_temperature_c;
-  if (EntityControlPolicy::valid_temperature_c(this->target_temperature)) return this->target_temperature;
+  if (EntityControlPolicy::valid_temperature_c(this->target_temperature, this->min_target_temperature_c_(),
+                                               this->max_target_temperature_c_()))
+    return this->target_temperature;
   return CLIMATE_DEFAULT_TARGET_C;
 }
 
@@ -115,7 +124,8 @@ void DieselHeaterClimate::sync_from_heater(const HeaterState &state) {
 
   const ClimateConfirmedProjection projection = ClimateControlRuntime::project_confirmed_state(
       state.power.valid, state.power.value, state.legacy_ui_heating.valid, state.legacy_ui_heating.value,
-      state.target_temperature_c.valid, state.target_temperature_c.value);
+      state.target_temperature_c.valid, state.target_temperature_c.value, this->min_target_temperature_c_(),
+      this->max_target_temperature_c_());
   this->target_temperature = projection.target_available ? projection.target_temperature_c : NAN;
   const bool heater_on = projection.mode_heat;
 
@@ -350,8 +360,8 @@ climate::ClimateTraits DieselHeaterClimate::traits() {
   traits.set_supported_fan_modes({
       climate::CLIMATE_FAN_AUTO,
   });
-  traits.set_visual_min_temperature(CLIMATE_MIN_TARGET_C);
-  traits.set_visual_max_temperature(CLIMATE_MAX_TARGET_C);
+  traits.set_visual_min_temperature(this->min_target_temperature_c_());
+  traits.set_visual_max_temperature(this->max_target_temperature_c_());
   traits.set_visual_temperature_step(1.0f);
 
   return traits;
@@ -450,7 +460,8 @@ void DieselHeaterClimate::control(const climate::ClimateCall &call) {
 
   if (call.get_target_temperature().has_value()) {
     float new_temp = *call.get_target_temperature();
-    if (!EntityControlPolicy::valid_temperature_c(new_temp)) {
+    if (!EntityControlPolicy::valid_temperature_c(new_temp, this->min_target_temperature_c_(),
+                                                  this->max_target_temperature_c_())) {
       ESP_LOGW(TAG, "Rejected target temperature outside normalized Celsius range: %.1f", new_temp);
       return;
     }

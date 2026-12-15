@@ -114,8 +114,9 @@ class EntityControlPolicy {
   static bool valid_manual_level(float level) {
     return std::isfinite(level) && level >= kMinManualLevel && level <= kMaxManualLevel && std::floor(level) == level;
   }
-  static bool valid_temperature_c(float temperature_c) {
-    return std::isfinite(temperature_c) && temperature_c >= kMinTemperatureC && temperature_c <= kMaxTemperatureC;
+  static bool valid_temperature_c(float temperature_c, float min_c = kMinTemperatureC,
+                                  float max_c = kMaxTemperatureC) {
+    return std::isfinite(temperature_c) && temperature_c >= min_c && temperature_c <= max_c;
   }
   static bool valid_temperature_offset_c(float temperature_offset_c) {
     return std::isfinite(temperature_offset_c) && temperature_offset_c >= kMinTemperatureOffsetC &&

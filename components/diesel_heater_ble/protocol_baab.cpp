@@ -172,7 +172,10 @@ CommandBatch BaabProtocolDriver::manual_level(const HeaterState &state, uint16_t
 
 CommandBatch BaabProtocolDriver::temperature_c(const HeaterState &state, uint16_t passkey, float temperature_c) const {
   (void) passkey;
-  if (!std::isfinite(temperature_c) || temperature_c < 8.0f || temperature_c > 36.0f)
+  // The FDik U7 accepts thermostat setpoints from 5 C (observed on the
+  // device), unlike the AA family's 8 C floor.
+  if (!std::isfinite(temperature_c) || temperature_c < this->min_target_temperature_c() ||
+      temperature_c > this->max_target_temperature_c())
     return CommandBatch::with_result(CommandResult::INVALID_VALUE);
   const bool fahrenheit = state.reported_temperature_unit.valid &&
                           state.reported_temperature_unit.value == TemperatureUnit::FAHRENHEIT;

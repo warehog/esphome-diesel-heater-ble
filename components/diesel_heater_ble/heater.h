@@ -142,6 +142,10 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   EntityCommandResult on_temperature_offset_number(float value, uint32_t transaction_id = 0);
   EntityCommandResult on_startup_offset_number(float value, uint32_t transaction_id = 0);
   EntityCommandResult on_shutdown_offset_number(float value, uint32_t transaction_id = 0);
+  // Thermostat setpoint range of the selected protocol (AA 8..36 C, BAAB from
+  // 5 C). Exposed so climate and the target number share one bound.
+  float min_target_temperature_c() const;
+  float max_target_temperature_c() const;
 
   // Switch setter
 #if defined(USE_ESP32) && defined(USE_SWITCH)
