@@ -162,7 +162,10 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   void set_passkey(uint16_t passkey) { this->passkey_ = passkey; }
   // GATT UUIDs. AirHeaterCC-family controllers expose service FFF0 with a
   // separate notify and write characteristic instead of the AA ffe0/ffe1 pair.
-  void set_service_uuid(const std::string &uuid) { this->service_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid); }
+  void set_service_uuid(const std::string &uuid) {
+    this->service_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid);
+    this->service_uuid_str_ = uuid;
+  }
   void set_characteristic_uuid(const std::string &uuid) {
     this->characteristic_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid);
     this->write_uuid_ = this->characteristic_uuid_;
@@ -209,6 +212,7 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
 
   uint16_t handle_{0};
   uint16_t write_handle_{0};
+  std::string service_uuid_str_{"0000ffe0-0000-1000-8000-00805f9b34fb"};
   esp32_ble_tracker::ESPBTUUID service_uuid_ =
       esp32_ble_tracker::ESPBTUUID::from_raw("0000ffe0-0000-1000-8000-00805f9b34fb");
   esp32_ble_tracker::ESPBTUUID characteristic_uuid_ =

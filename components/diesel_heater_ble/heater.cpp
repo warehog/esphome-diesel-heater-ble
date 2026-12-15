@@ -292,15 +292,35 @@ bool DieselHeaterBLE::ble_read_chr(esp_gatt_if_t gattc_if, esp_bd_addr_t remote_
 }
 
 bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_addr_t remote_bda) {
+  auto *service = this->parent()->get_service(this->service_uuid_);
   auto *chr = this->parent()->get_characteristic(this->service_uuid_, this->characteristic_uuid_);
-  if (!chr) {
-    ESP_LOGD(TAG, "Characteristic not found.");
+  if (chr == nullptr && service != nullptr) {
+    // AirHeaterCC controllers do not pin the notify characteristic: the app
+    // subscribes to whatever characteristic in the service advertises notify.
+    for (auto *candidate : service->characteristics) {
+      if (candidate == nullptr) continue;
+      if ((candidate->properties & ESP_GATT_CHAR_PROP_BIT_NOTIFY) == 0) continue;
+      chr = candidate;
+      ESP_LOGI(TAG, "Notify characteristic %04x (auto-detected)", candidate->handle);
+      break;
+    }
+  }
+  if (chr == nullptr) {
+    ESP_LOGW(TAG, "Notify characteristic not found in service %s.", this->service_uuid_str_.c_str());
     return false;
   }
   this->handle_ = chr->handle;
   // The write characteristic may be a different attribute (FFF2 next to a
   // notify FFF1 on AirHeaterCC controllers); fall back to the notify handle.
   auto *write_chr = this->parent()->get_characteristic(this->service_uuid_, this->write_uuid_);
+  if (write_chr == nullptr && service != nullptr) {
+    for (auto *candidate : service->characteristics) {
+      if (candidate == nullptr || candidate->handle == this->handle_) continue;
+      if ((candidate->properties & (ESP_GATT_CHAR_PROP_BIT_WRITE | ESP_GATT_CHAR_PROP_BIT_WRITE_NR)) == 0) continue;
+      write_chr = candidate;
+      break;
+    }
+  }
   this->write_handle_ = write_chr != nullptr ? write_chr->handle : this->handle_;
   if (write_chr == nullptr) ESP_LOGD(TAG, "Write characteristic not found, writing to the notify handle.");
   this->lifecycle_.set_characteristic_handle(this->handle_);
