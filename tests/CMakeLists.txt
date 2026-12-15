@@ -18,6 +18,7 @@ endif()
 add_library(diesel_heater_protocol STATIC
   ../components/diesel_heater_ble/protocol.cpp
   ../components/diesel_heater_ble/protocol_aa.cpp
+  ../components/diesel_heater_ble/protocol_baab.cpp
 )
 target_compile_features(diesel_heater_protocol PUBLIC cxx_std_17)
 target_include_directories(diesel_heater_protocol PUBLIC
@@ -31,6 +32,13 @@ target_link_libraries(protocol_request_smoke PRIVATE diesel_heater_protocol)
 target_compile_options(protocol_request_smoke PRIVATE -Wall -Wextra -Wpedantic)
 
 add_test(NAME protocol_request_smoke COMMAND protocol_request_smoke)
+
+add_executable(protocol_baab_test protocol_baab_test.cpp)
+target_compile_features(protocol_baab_test PRIVATE cxx_std_17)
+target_link_libraries(protocol_baab_test PRIVATE diesel_heater_protocol)
+target_compile_options(protocol_baab_test PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME protocol_baab_test COMMAND protocol_baab_test)
 
 add_executable(protocol_contracts_test protocol_contracts_test.cpp)
 target_compile_features(protocol_contracts_test PRIVATE cxx_std_17)

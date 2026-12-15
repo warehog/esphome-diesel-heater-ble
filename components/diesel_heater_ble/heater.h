@@ -160,6 +160,14 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   HeaterState get_state() { return this->state_; }
   void set_protocol(ProtocolVariant protocol) { this->selection_.set_configured(protocol); }
   void set_passkey(uint16_t passkey) { this->passkey_ = passkey; }
+  // GATT UUIDs. AirHeaterCC-family controllers expose service FFF0 with a
+  // separate notify and write characteristic instead of the AA ffe0/ffe1 pair.
+  void set_service_uuid(const std::string &uuid) { this->service_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid); }
+  void set_characteristic_uuid(const std::string &uuid) {
+    this->characteristic_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid);
+    this->write_uuid_ = this->characteristic_uuid_;
+  }
+  void set_write_uuid(const std::string &uuid) { this->write_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid); }
   // Status cadence. The controller answers a request immediately, so nothing
   // in the device forces the app-derived one-second poll; it stays the default
   // because it is the only cadence observed on real hardware, but a shorter
@@ -200,9 +208,12 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   void log_lifecycle_(const char *message);
 
   uint16_t handle_{0};
+  uint16_t write_handle_{0};
   esp32_ble_tracker::ESPBTUUID service_uuid_ =
       esp32_ble_tracker::ESPBTUUID::from_raw("0000ffe0-0000-1000-8000-00805f9b34fb");
   esp32_ble_tracker::ESPBTUUID characteristic_uuid_ =
+      esp32_ble_tracker::ESPBTUUID::from_raw("0000ffe1-0000-1000-8000-00805f9b34fb");
+  esp32_ble_tracker::ESPBTUUID write_uuid_ =
       esp32_ble_tracker::ESPBTUUID::from_raw("0000ffe1-0000-1000-8000-00805f9b34fb");
 
   HeaterState state_;

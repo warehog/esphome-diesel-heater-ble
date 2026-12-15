@@ -164,8 +164,9 @@ void DieselHeaterBLE::loop() {
   this->dispatch_delivery_events_();
   this->delivery_.tick(now, [this](const CommandFrame &frame) {
     CommandFrame writable_frame = frame;
-    return this->ble_write_chr(this->parent()->get_gattc_if(), this->parent()->get_remote_bda(), this->handle_,
-                               writable_frame.data(), writable_frame.size());
+    return this->ble_write_chr(this->parent()->get_gattc_if(), this->parent()->get_remote_bda(),
+                               this->write_handle_ != 0 ? this->write_handle_ : this->handle_, writable_frame.data(),
+                               writable_frame.size());
   });
   this->dispatch_delivery_events_();
   this->log_delivery_failure_();
@@ -254,7 +255,8 @@ void DieselHeaterBLE::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_i
       break;
 
     case ESP_GATTC_WRITE_CHAR_EVT:
-      if (param->write.conn_id == this->parent()->get_conn_id() && param->write.handle == this->handle_)
+      if (param->write.conn_id == this->parent()->get_conn_id() &&
+          param->write.handle == (this->write_handle_ != 0 ? this->write_handle_ : this->handle_))
         this->delivery_.on_write_complete(millis(), param->write.status == ESP_GATT_OK);
       break;
 
@@ -296,6 +298,11 @@ bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_add
     return false;
   }
   this->handle_ = chr->handle;
+  // The write characteristic may be a different attribute (FFF2 next to a
+  // notify FFF1 on AirHeaterCC controllers); fall back to the notify handle.
+  auto *write_chr = this->parent()->get_characteristic(this->service_uuid_, this->write_uuid_);
+  this->write_handle_ = write_chr != nullptr ? write_chr->handle : this->handle_;
+  if (write_chr == nullptr) ESP_LOGD(TAG, "Write characteristic not found, writing to the notify handle.");
   this->lifecycle_.set_characteristic_handle(this->handle_);
   esp_err_t ret = esp_ble_gattc_register_for_notify(gattc_if, remote_bda, this->handle_);
   if (ret != ESP_OK) {
@@ -390,6 +397,9 @@ void DieselHeaterBLE::try_clock_sync_(uint32_t now) {
 bool DieselHeaterBLE::state_matches_current_command_(const HeaterState &state) const {
   const CommandFrame *frame = this->delivery_.current_frame();
   if (frame == nullptr || !state.valid) return false;
+  // BAAB controllers do not echo a command: they answer with a fresh status
+  // frame, so any status after the write acknowledges the pending control.
+  if (state.variant == ProtocolVariant::BAAB_ABBA) return true;
   const AACommand command = static_cast<AACommand>((*frame)[4]);
   const uint16_t wire_value = static_cast<uint16_t>((*frame)[5]) | (static_cast<uint16_t>((*frame)[6]) << 8U);
   switch (command) {

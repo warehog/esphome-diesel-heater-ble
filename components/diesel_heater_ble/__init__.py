@@ -14,6 +14,11 @@ CONF_POLL_INTERVAL = "poll_interval"
 CONF_STATE_TIMEOUT = "state_timeout"
 CONF_ACK_TIMEOUT = "ack_timeout"
 CONF_RETRIES = "retries"
+CONF_SERVICE_UUID = "service_uuid"
+CONF_CHARACTERISTIC_UUID = "characteristic_uuid"
+CONF_WRITE_UUID = "write_uuid"
+DEFAULT_SERVICE_UUID = "0000ffe0-0000-1000-8000-00805f9b34fb"
+DEFAULT_CHARACTERISTIC_UUID = "0000ffe1-0000-1000-8000-00805f9b34fb"
 
 diesel_heater_ble_ns = cg.esphome_ns.namespace("diesel_heater_ble")
 DieselHeaterBLE = diesel_heater_ble_ns.class_(
@@ -27,6 +32,8 @@ PROTOCOL_VARIANTS = {
     "aa55_encrypted": ProtocolVariant.MD2_AA55_ENCRYPTED,
     "aa66_plain": ProtocolVariant.MD3_AA66_PLAIN,
     "aa66_encrypted": ProtocolVariant.MD4_AA66_ENCRYPTED,
+    # AirHeaterCC family: AB BA responses on service FFF0.
+    "baab": ProtocolVariant.BAAB_ABBA,
 }
 
 CONFIG_SCHEMA = (
@@ -48,6 +55,11 @@ CONFIG_SCHEMA = (
         # bounds a command at ~1.6 s instead of 4.5 s.
         cv.Optional(CONF_ACK_TIMEOUT, default="800ms"): cv.positive_time_period_milliseconds,
         cv.Optional(CONF_RETRIES, default=1): cv.int_range(min=0, max=5),
+        # GATT UUIDs; the AirHeaterCC family uses service FFF0 with a separate
+        # notify (FFF1) and write (FFF2) characteristic.
+        cv.Optional(CONF_SERVICE_UUID, default=DEFAULT_SERVICE_UUID): cv.uuid,
+        cv.Optional(CONF_CHARACTERISTIC_UUID, default=DEFAULT_CHARACTERISTIC_UUID): cv.uuid,
+        cv.Optional(CONF_WRITE_UUID): cv.uuid,
     })
     .extend(cv.COMPONENT_SCHEMA)
     .extend(ble_client.BLE_CLIENT_SCHEMA)
@@ -61,6 +73,10 @@ async def to_code(config):
     cg.add(var.set_poll_interval(config[CONF_POLL_INTERVAL].total_milliseconds))
     cg.add(var.set_state_timeout(config[CONF_STATE_TIMEOUT].total_milliseconds))
     cg.add(var.set_command_timings(config[CONF_ACK_TIMEOUT].total_milliseconds, config[CONF_RETRIES]))
+    cg.add(var.set_service_uuid(config[CONF_SERVICE_UUID]))
+    cg.add(var.set_characteristic_uuid(config[CONF_CHARACTERISTIC_UUID]))
+    if CONF_WRITE_UUID in config:
+        cg.add(var.set_write_uuid(config[CONF_WRITE_UUID]))
     if CONF_TIME_ID in config:
         clock = await cg.get_variable(config[CONF_TIME_ID])
         cg.add(var.set_time(clock))

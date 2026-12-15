@@ -15,6 +15,8 @@ enum class ProtocolVariant : uint8_t {
   MD2_AA55_ENCRYPTED,
   MD3_AA66_PLAIN,
   MD4_AA66_ENCRYPTED,
+  // AirHeaterCC family (EC BLE module): AB BA responses, FF F0 service.
+  BAAB_ABBA,
 };
 
 enum class ParseResult : uint8_t {
@@ -77,6 +79,12 @@ constexpr Capabilities capabilities_for(ProtocolVariant variant) {
     case ProtocolVariant::MD2_AA55_ENCRYPTED:
     case ProtocolVariant::MD4_AA66_ENCRYPTED:
       return kCoreCapabilities | Capability::EXTENDED_SETTINGS;
+    // AirHeaterCC: status, heat/stop, manual gear (+/-), thermostat temperature,
+    // auto start/stop. No clock frame fits the 8-byte batch (set time is 9 bytes).
+    case ProtocolVariant::BAAB_ABBA:
+      return capability_bits(Capability::STATUS) | capability_bits(Capability::POWER) | capability_bits(Capability::MODE) |
+             capability_bits(Capability::MANUAL_LEVEL) | capability_bits(Capability::SET_TEMPERATURE) |
+             capability_bits(Capability::EXTENDED_SETTINGS);
     case ProtocolVariant::UNKNOWN:
       return capability_bits(Capability::NONE);
   }
