@@ -22,6 +22,13 @@ class BaabProtocolDriver : public ProtocolDriver {
   CommandBatch temperature_c(const HeaterState &state, uint16_t passkey, float temperature_c) const override;
   CommandBatch temperature_offset_c(const HeaterState &state, uint16_t passkey, float temperature_offset_c) const override;
   CommandBatch automatic_heating(const HeaterState &state, uint16_t passkey, bool enabled) const override;
+  CommandBatch config_query() const override;
+  CommandBatch ventilation(const HeaterState &state, uint16_t passkey) const override;
+  CommandBatch high_altitude(const HeaterState &state, uint16_t passkey, bool enabled) const override;
+  CommandBatch temperature_unit(const HeaterState &state, uint16_t passkey, TemperatureUnit unit) const override;
+  CommandBatch altitude_unit(const HeaterState &state, uint16_t passkey, AltitudeUnit unit) const override;
+  CommandBatch startup_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const override;
+  CommandBatch shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const override;
 
   static bool looks_like_baab(const std::vector<uint8_t> &raw);
 };

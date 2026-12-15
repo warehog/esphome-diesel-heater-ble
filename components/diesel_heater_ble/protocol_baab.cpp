@@ -31,6 +31,12 @@ constexpr uint8_t kSubModeThermostat = 0xAD;  // sent by switchMode when in manu
 // the controlled cooldown. There is no separate off code (A0 does nothing).
 constexpr uint8_t kCmdStatus = 0xCC;
 constexpr uint8_t kCmdSetTemperature = 0xDB;
+constexpr uint8_t kCmdConfigQuery = 0xDC;
+constexpr uint8_t kCmdOffsets = 0xDA;
+constexpr uint8_t kSubUnitCelsius = 0xA7;
+constexpr uint8_t kSubUnitFahrenheit = 0xA8;
+constexpr uint8_t kSubUnitMetres = 0xA9;
+constexpr uint8_t kSubUnitFeet = 0xAA;
 
 }  // namespace
 
@@ -43,6 +49,20 @@ ParseResult BaabProtocolDriver::parse(const std::vector<uint8_t> &raw, HeaterSta
   if (raw[0] != 0xAB || raw[1] != 0xBA) return ParseResult::UNKNOWN_PROTOCOL;
   // Status response layout (0xAB 0xBA 0x11 0xCC then 14 bytes) as read by
   // AirHeaterCC store/index.ts handData(): indices 4..17 after the header.
+  // AB BA 04 DC <startup> <shutdown> <unit>: the thermostat hysteresis
+  // configuration, answered as its own message. Merge it onto the current
+  // state so the status fields survive.
+  if (raw.size() >= 4 && raw[3] == kCmdConfigQuery) {
+    if (raw.size() < 7) return ParseResult::INCOMPLETE;
+    HeaterState parsed = state;
+    parsed.valid = true;
+    parsed.variant = ProtocolVariant::BAAB_ABBA;
+    parsed.acknowledged_command = {raw[3], true};
+    parsed.startup_offset = {raw[4], true};
+    parsed.shutdown_offset = {raw[5], true};
+    state = parsed;
+    return ParseResult::OK;
+  }
   if (raw.size() < 18) return ParseResult::INCOMPLETE;
   if (raw[3] != kCmdStatus) return ParseResult::UNSUPPORTED_MESSAGE;
 
@@ -97,6 +117,7 @@ ParseResult BaabProtocolDriver::parse(const std::vector<uint8_t> &raw, HeaterSta
   parsed.case_temperature_c = {static_cast<float>((raw[12] << 8) | raw[13]), true};
   const bool imperial = raw[14] != 0x00;
   parsed.reported_altitude_unit = {imperial ? AltitudeUnit::IMPERIAL : AltitudeUnit::METRES, true};
+  parsed.high_altitude_enabled = {raw[15] == 0x01, true};
   const float altitude = static_cast<float>((raw[16] << 8) | raw[17]);
   parsed.altitude_m = {imperial ? altitude * 0.3048f : altitude, true};
 
@@ -177,6 +198,77 @@ CommandBatch BaabProtocolDriver::automatic_heating(const HeaterState &state, uin
   if (state.automatic_heating_enabled.value == enabled) return CommandBatch::with_result(CommandResult::NO_CHANGE);
   CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
   batch.append(baab_frame_(kCmdControl, kSubAuto, 0x00, 0x00));
+  return batch;
+}
+
+CommandBatch BaabProtocolDriver::config_query() const {
+  CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
+  batch.append(baab_frame_(kCmdConfigQuery, 0x00, 0x00, 0x00));
+  return batch;
+}
+
+CommandBatch BaabProtocolDriver::ventilation(const HeaterState &state, uint16_t passkey) const {
+  (void) passkey;
+  if (!state.valid || !state.raw_running_state.valid) return CommandBatch::with_result(CommandResult::STATE_UNAVAILABLE);
+  if (state.raw_running_state.value == 0x04) return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
+  batch.append(baab_frame_(kCmdControl, kSubBlow, 0x00, 0x00));
+  return batch;
+}
+
+CommandBatch BaabProtocolDriver::high_altitude(const HeaterState &state, uint16_t passkey, bool enabled) const {
+  (void) passkey;
+  if (!state.valid || !state.high_altitude_enabled.valid)
+    return CommandBatch::with_result(CommandResult::STATE_UNAVAILABLE);
+  if (state.high_altitude_enabled.value == enabled) return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
+  batch.append(baab_frame_(kCmdControl, kSubHighAltitude, 0x00, 0x00));
+  return batch;
+}
+
+CommandBatch BaabProtocolDriver::temperature_unit(const HeaterState &state, uint16_t passkey, TemperatureUnit unit) const {
+  (void) passkey;
+  if (!state.valid || !state.reported_temperature_unit.valid)
+    return CommandBatch::with_result(CommandResult::STATE_UNAVAILABLE);
+  if (state.reported_temperature_unit.value == unit) return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  if (unit != TemperatureUnit::CELSIUS && unit != TemperatureUnit::FAHRENHEIT)
+    return CommandBatch::with_result(CommandResult::INVALID_VALUE);
+  CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
+  batch.append(baab_frame_(kCmdControl, unit == TemperatureUnit::CELSIUS ? kSubUnitCelsius : kSubUnitFahrenheit, 0x00, 0x00));
+  return batch;
+}
+
+CommandBatch BaabProtocolDriver::altitude_unit(const HeaterState &state, uint16_t passkey, AltitudeUnit unit) const {
+  (void) passkey;
+  if (!state.valid || !state.reported_altitude_unit.valid)
+    return CommandBatch::with_result(CommandResult::STATE_UNAVAILABLE);
+  if (state.reported_altitude_unit.value == unit) return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  if (unit != AltitudeUnit::METRES && unit != AltitudeUnit::IMPERIAL)
+    return CommandBatch::with_result(CommandResult::INVALID_VALUE);
+  CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
+  batch.append(baab_frame_(kCmdControl, unit == AltitudeUnit::METRES ? kSubUnitMetres : kSubUnitFeet, 0x00, 0x00));
+  return batch;
+}
+
+CommandBatch BaabProtocolDriver::startup_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const {
+  (void) passkey;
+  if (!state.valid || !state.shutdown_offset.valid) return CommandBatch::with_result(CommandResult::STATE_UNAVAILABLE);
+  if (offset > 30) return CommandBatch::with_result(CommandResult::INVALID_VALUE);
+  if (state.startup_offset.valid && state.startup_offset.value == offset)
+    return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
+  batch.append(baab_frame_(kCmdOffsets, offset, state.shutdown_offset.value, 0x00));
+  return batch;
+}
+
+CommandBatch BaabProtocolDriver::shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const {
+  (void) passkey;
+  if (!state.valid || !state.startup_offset.valid) return CommandBatch::with_result(CommandResult::STATE_UNAVAILABLE);
+  if (offset > 30) return CommandBatch::with_result(CommandResult::INVALID_VALUE);
+  if (state.shutdown_offset.valid && state.shutdown_offset.value == offset)
+    return CommandBatch::with_result(CommandResult::NO_CHANGE);
+  CommandBatch batch = CommandBatch::with_result(CommandResult::READY);
+  batch.append(baab_frame_(kCmdOffsets, state.startup_offset.value, offset, 0x00));
   return batch;
 }
 

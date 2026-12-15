@@ -268,6 +268,11 @@ struct NormalizedHeaterState {
   StateField<TemperatureUnit> reported_temperature_unit{};
   StateField<AltitudeUnit> reported_altitude_unit{};
   StateField<bool> automatic_heating_enabled{};
+  // AirHeaterCC (BAAB) extras: thermostat hysteresis offsets (controller units,
+  // 3..10 in Celsius / 5..18 in Fahrenheit) and the high-altitude flag.
+  StateField<uint8_t> startup_offset{};
+  StateField<uint8_t> shutdown_offset{};
+  StateField<bool> high_altitude_enabled{};
 
   // Raw protocol diagnostics are not universal controls. The raw step remains
   // diagnostic-only; legacy_ui_heating above is only a compatibility mapping

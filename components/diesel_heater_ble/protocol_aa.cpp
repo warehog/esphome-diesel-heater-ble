@@ -223,6 +223,43 @@ CommandBatch AAProtocolDriver::automatic_heating(const HeaterState &state, uint1
   return command_(passkey, AACommand::AUTOMATIC_HEATING, enabled ? 1 : 0);
 }
 
+CommandBatch AAProtocolDriver::config_query() const { return CommandBatch::with_result(CommandResult::UNSUPPORTED); }
+CommandBatch AAProtocolDriver::ventilation(const HeaterState &state, uint16_t passkey) const {
+  (void) state;
+  (void) passkey;
+  return CommandBatch::with_result(CommandResult::UNSUPPORTED);
+}
+CommandBatch AAProtocolDriver::high_altitude(const HeaterState &state, uint16_t passkey, bool enabled) const {
+  (void) state;
+  (void) passkey;
+  (void) enabled;
+  return CommandBatch::with_result(CommandResult::UNSUPPORTED);
+}
+CommandBatch AAProtocolDriver::temperature_unit(const HeaterState &state, uint16_t passkey, TemperatureUnit unit) const {
+  (void) state;
+  (void) passkey;
+  (void) unit;
+  return CommandBatch::with_result(CommandResult::UNSUPPORTED);
+}
+CommandBatch AAProtocolDriver::altitude_unit(const HeaterState &state, uint16_t passkey, AltitudeUnit unit) const {
+  (void) state;
+  (void) passkey;
+  (void) unit;
+  return CommandBatch::with_result(CommandResult::UNSUPPORTED);
+}
+CommandBatch AAProtocolDriver::startup_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const {
+  (void) state;
+  (void) passkey;
+  (void) offset;
+  return CommandBatch::with_result(CommandResult::UNSUPPORTED);
+}
+CommandBatch AAProtocolDriver::shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const {
+  (void) state;
+  (void) passkey;
+  (void) offset;
+  return CommandBatch::with_result(CommandResult::UNSUPPORTED);
+}
+
 CommandBatch AAProtocolDriver::temperature_offset_c(const HeaterState &state, uint16_t passkey,
                                                      float temperature_offset_c) const {
   // App-derived parameter UI: the raw control is an integer slider from -9

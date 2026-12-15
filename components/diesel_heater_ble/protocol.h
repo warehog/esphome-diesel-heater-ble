@@ -29,6 +29,16 @@ class ProtocolDriver {
   // Constant-temperature start/stop (full automatic) - independent of the
   // manual/thermostat operating mode.
   virtual CommandBatch automatic_heating(const HeaterState &state, uint16_t passkey, bool enabled) const = 0;
+
+  // AirHeaterCC-family controls. The AA family has none of them and answers
+  // UNSUPPORTED, which keeps the entity surface per protocol.
+  virtual CommandBatch config_query() const = 0;
+  virtual CommandBatch ventilation(const HeaterState &state, uint16_t passkey) const = 0;
+  virtual CommandBatch high_altitude(const HeaterState &state, uint16_t passkey, bool enabled) const = 0;
+  virtual CommandBatch temperature_unit(const HeaterState &state, uint16_t passkey, TemperatureUnit unit) const = 0;
+  virtual CommandBatch altitude_unit(const HeaterState &state, uint16_t passkey, AltitudeUnit unit) const = 0;
+  virtual CommandBatch startup_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const = 0;
+  virtual CommandBatch shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const = 0;
 };
 
 // This registry is the sole response-driver selection path. It contains a

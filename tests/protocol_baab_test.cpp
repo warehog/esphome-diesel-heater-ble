@@ -106,6 +106,57 @@ int main() {
     assert((*to_thermostat.frame_at(1))[3] == 0xDB && (*to_thermostat.frame_at(1))[4] == 23);
   }
 
+  // Config query (DC) and the offsets reply, which merges onto the current
+  // status-derived state instead of replacing it.
+  {
+    const CommandBatch query = driver.config_query();
+    assert(query.sendable());
+    const CommandFrame *f = query.frame_at(0);
+    assert((*f)[2] == 0x04 && (*f)[3] == 0xDC);
+
+    HeaterState state{};
+    state.valid = true;
+    state.power = {true, true};
+    state.supply_voltage_v = {13.0f, true};
+    const auto dc = hex("abba04dc" "06" "09" "00" "00");
+    assert(driver.parse(dc, state) == ParseResult::OK);
+    assert(state.startup_offset.valid && state.startup_offset.value == 6);
+    assert(state.shutdown_offset.valid && state.shutdown_offset.value == 9);
+    assert(state.power.valid && state.power.value);  // status fields survived
+    assert(state.supply_voltage_v.valid && state.supply_voltage_v.value == 13.0f);
+
+    const CommandBatch start = driver.startup_offset(state, 0, 7);
+    assert(start.sendable());
+    const CommandFrame *sf = start.frame_at(0);
+    assert((*sf)[3] == 0xDA && (*sf)[4] == 7 && (*sf)[5] == 9);
+    const CommandBatch stop = driver.shutdown_offset(state, 0, 4);
+    assert(stop.sendable());
+    const CommandFrame *stf = stop.frame_at(0);
+    assert((*stf)[3] == 0xDA && (*stf)[4] == 6 && (*stf)[5] == 4);
+    assert(driver.startup_offset(state, 0, 6).result() == CommandResult::NO_CHANGE);
+  }
+
+  // Ventilation (A4), high altitude (A5) and the unit switches (A7-A9, AA).
+  {
+    HeaterState state{};
+    state.valid = true;
+    state.raw_running_state = {0, true};
+    state.high_altitude_enabled = {false, true};
+    state.reported_temperature_unit = {TemperatureUnit::CELSIUS, true};
+    state.reported_altitude_unit = {AltitudeUnit::METRES, true};
+    const CommandBatch vent = driver.ventilation(state, 0);
+    assert(vent.sendable() && (*vent.frame_at(0))[4] == 0xA4);
+    const CommandBatch alt = driver.high_altitude(state, 0, true);
+    assert(alt.sendable() && (*alt.frame_at(0))[4] == 0xA5);
+    assert(driver.high_altitude(state, 0, false).result() == CommandResult::NO_CHANGE);
+    const CommandBatch fahrenheit = driver.temperature_unit(state, 0, TemperatureUnit::FAHRENHEIT);
+    assert(fahrenheit.sendable() && (*fahrenheit.frame_at(0))[4] == 0xA8);
+    assert(driver.temperature_unit(state, 0, TemperatureUnit::CELSIUS).result() == CommandResult::NO_CHANGE);
+    const CommandBatch feet = driver.altitude_unit(state, 0, AltitudeUnit::IMPERIAL);
+    assert(feet.sendable() && (*feet.frame_at(0))[4] == 0xAA);
+    assert(driver.altitude_unit(state, 0, AltitudeUnit::METRES).result() == CommandResult::NO_CHANGE);
+  }
+
   // Heat is a toggle: starting and stopping send the same A1 frame, and the
   // direction comes from the reported state. No-change when already there.
   {

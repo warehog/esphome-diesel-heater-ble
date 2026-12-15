@@ -51,7 +51,10 @@ bool ProtocolSelection::parse(const std::vector<uint8_t> &raw, HeaterState &stat
     return false;
   }
 
-  HeaterState parsed{};
+  // Seed with the current state so per-message protocols (BAAB answers
+  // configuration in its own frame) can merge instead of replacing everything.
+  // Whole-frame drivers (AA, BAAB status) build a fresh state themselves.
+  HeaterState parsed = state;
   result = candidate->parse(raw, parsed);
   if (result != ParseResult::OK) {
     this->invalid_response_seen_ = true;

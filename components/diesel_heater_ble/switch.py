@@ -18,6 +18,16 @@ CONFIG_SCHEMA = cv.Schema(
             diesel_heater_ble_ns.class_("AutomaticHeatingSwitch", switch.Switch),
             icon="mdi:thermostat-auto",
         ),
+        cv.Optional("high_altitude"): switch.switch_schema(
+            diesel_heater_ble_ns.class_("HighAltitudeSwitch", switch.Switch),
+            icon="mdi:image-filter-hdr",
+        ),
+        # Local BLE gate (not a controller feature): off releases the heater
+        # link so the phone app can connect.
+        cv.Optional("bluetooth"): switch.switch_schema(
+            diesel_heater_ble_ns.class_("BluetoothSwitch", switch.Switch),
+            icon="mdi:bluetooth",
+        ),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -25,7 +35,7 @@ CONFIG_SCHEMA = cv.Schema(
 async def to_code(config):
     parent = await cg.get_variable(config[CONF_DIESEL_HEATER_BLE])
 
-    for switch_type in ["power", "automatic_heating"]:
+    for switch_type in ["power", "automatic_heating", "high_altitude", "bluetooth"]:
         if conf := config.get(switch_type):
             sw_var = await switch.new_switch(conf)
             await cg.register_parented(sw_var, parent)

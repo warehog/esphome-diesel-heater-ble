@@ -20,6 +20,13 @@ enum class EntityOperation : uint8_t {
   // unlike the thermostat mode it is allowed to switch the burner off entirely
   // and restart it after the cabin cools down.
   AUTOMATIC_HEATING,
+  // AirHeaterCC-family controls (the AA family rejects them as UNSUPPORTED).
+  VENTILATION,
+  HIGH_ALTITUDE,
+  TEMPERATURE_UNIT,
+  ALTITUDE_UNIT,
+  STARTUP_OFFSET,
+  SHUTDOWN_OFFSET,
 };
 
 // The delivery FIFO preserves the source of a control so a final asynchronous
@@ -80,6 +87,12 @@ class EntityControlPolicy {
         return capability_bits(Capability::MODE) | Capability::SET_TEMPERATURE;
       case EntityOperation::TEMPERATURE_OFFSET_C:
       case EntityOperation::AUTOMATIC_HEATING:
+      case EntityOperation::VENTILATION:
+      case EntityOperation::HIGH_ALTITUDE:
+      case EntityOperation::TEMPERATURE_UNIT:
+      case EntityOperation::ALTITUDE_UNIT:
+      case EntityOperation::STARTUP_OFFSET:
+      case EntityOperation::SHUTDOWN_OFFSET:
         return capability_bits(Capability::EXTENDED_SETTINGS);
     }
     return capability_bits(Capability::NONE);
@@ -119,7 +132,14 @@ class EntityControlPolicy {
       case EntityOperation::TEMPERATURE_OFFSET_C:
         return valid_temperature_offset_c(value);
       case EntityOperation::AUTOMATIC_HEATING:
+      case EntityOperation::VENTILATION:
+      case EntityOperation::HIGH_ALTITUDE:
+      case EntityOperation::TEMPERATURE_UNIT:
+      case EntityOperation::ALTITUDE_UNIT:
         return true;
+      case EntityOperation::STARTUP_OFFSET:
+      case EntityOperation::SHUTDOWN_OFFSET:
+        return std::isfinite(value) && value >= 0.0f && value <= 30.0f && std::floor(value) == value;
     }
     return false;
   }
