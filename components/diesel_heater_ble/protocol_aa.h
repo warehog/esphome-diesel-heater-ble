@@ -54,6 +54,7 @@ class AAProtocolDriver final : public ProtocolDriver {
   CommandBatch shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const override;
   float min_target_temperature_c() const override { return 8.0f; }
   float max_target_temperature_c() const override { return 36.0f; }
+  bool echoes_command() const override { return true; }
 
   static constexpr std::size_t minimum_safe_read_span(ProtocolVariant variant) {
     switch (variant) {

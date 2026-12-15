@@ -291,8 +291,12 @@ void DieselHeaterBLE::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_i
 
     case ESP_GATTC_WRITE_CHAR_EVT:
       if (param->write.conn_id == this->parent()->get_conn_id() &&
-          param->write.handle == (this->write_handle_ != 0 ? this->write_handle_ : this->handle_))
-        this->delivery_.on_write_complete(millis(), param->write.status == ESP_GATT_OK);
+          param->write.handle == (this->write_handle_ != 0 ? this->write_handle_ : this->handle_)) {
+        const bool write_ok = param->write.status == ESP_GATT_OK;
+        this->delivery_.on_write_complete(millis(), write_ok);
+        const ProtocolDriver *driver = this->selection_.driver();
+        if (write_ok && driver != nullptr && !driver->echoes_command()) this->delivery_.confirm_written();
+      }
       break;
 
     case ESP_GATTC_READ_CHAR_EVT:

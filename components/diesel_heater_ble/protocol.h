@@ -44,6 +44,13 @@ class ProtocolDriver {
   // AirHeaterCC (BAAB) controller accepts setpoints down to 5.
   virtual float min_target_temperature_c() const = 0;
   virtual float max_target_temperature_c() const = 0;
+
+  // True when the controller echoes the command frame (AA family). BAAB has no
+  // echo: the GATT write completion is the delivery confirmation and the next
+  // status reply reports the resulting state. Waiting for an echo there made
+  // every command sit through the whole ack timeout and retry its frame - for
+  // the A1 toggle that retry simply toggled the heater back off.
+  virtual bool echoes_command() const = 0;
 };
 
 // This registry is the sole response-driver selection path. It contains a

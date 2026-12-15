@@ -166,6 +166,15 @@ class CommandDelivery {
     this->write_started_at_ = 0;
   }
 
+  // Protocols without an echo (BAAB) confirm a command by GATT write
+  // completion. Advancing here lets the status poll resume immediately so the
+  // resulting state is read from the controller instead of from a retried,
+  // duplicated frame.
+  void confirm_written() {
+    if (this->phase_ != DeliveryPhase::AWAITING_ACK) return;
+    this->advance_after_ack_();
+  }
+
   bool empty() const { return this->size_ == 0; }
   bool has_in_flight_write() const { return this->phase_ == DeliveryPhase::WRITE_PENDING; }
   bool awaiting_acknowledgement() const { return this->phase_ == DeliveryPhase::AWAITING_ACK; }

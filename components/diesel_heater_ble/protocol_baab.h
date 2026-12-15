@@ -33,6 +33,7 @@ class BaabProtocolDriver : public ProtocolDriver {
   // the upper bound stays the shared 36 C until the controller proves higher.
   float min_target_temperature_c() const override { return 5.0f; }
   float max_target_temperature_c() const override { return 36.0f; }
+  bool echoes_command() const override { return false; }
 
   static bool looks_like_baab(const std::vector<uint8_t> &raw);
 };
