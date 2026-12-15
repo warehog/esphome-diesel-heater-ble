@@ -474,7 +474,7 @@ void DieselHeaterBLE::supervise_link_(uint32_t now) {
   if (this->reenable_pending_) {
     if (static_cast<int32_t>(now - this->reconnect_at_ms_) < 0) return;
     this->reenable_pending_ = false;
-    ESP_LOGI(TAG, "Stale link: re-enabling BLE client");
+    ESP_LOGI(TAG, "Re-enabling BLE client");
     this->parent()->set_enabled(true);
     return;
   }
