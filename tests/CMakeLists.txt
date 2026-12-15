@@ -67,6 +67,12 @@ target_compile_options(command_delivery_test PRIVATE -Wall -Wextra -Wpedantic)
 
 add_test(NAME command_delivery_test COMMAND command_delivery_test)
 
+add_executable(mac_address_test mac_address_test.cpp)
+target_compile_features(mac_address_test PRIVATE cxx_std_17)
+target_compile_options(mac_address_test PRIVATE -Wall -Wextra -Wpedantic)
+
+add_test(NAME mac_address_test COMMAND mac_address_test)
+
 add_executable(clock_sync_test clock_sync_test.cpp)
 target_compile_features(clock_sync_test PRIVATE cxx_std_17)
 target_link_libraries(clock_sync_test PRIVATE diesel_heater_protocol)

@@ -97,6 +97,67 @@ template<typename T> void publish_number_field(number::Number *number, const Sta
 
 }  // namespace
 
+void DieselHeaterBLE::setup() {
+  // A MAC typed in HA from an earlier run (NVS) beats the mac_address compiled
+  // into the YAML: the heater is bound in the field, once, without a reflash.
+  this->heater_mac_pref_ = global_preferences->make_preference<uint64_t>(0x6D414342u, true);
+  uint64_t stored = 0;
+  if (this->heater_mac_pref_.load(&stored) && stored != 0) {
+    this->parent()->set_address(stored);
+    this->heater_mac_ = stored;
+    this->heater_mac_restored_ = true;
+    ESP_LOGI(TAG, "Using stored heater MAC %s", format_heater_mac(stored).c_str());
+  } else {
+    this->heater_mac_ = this->parent()->get_address();
+  }
+  this->publish_heater_mac_();
+}
+
+void DieselHeaterBLE::apply_heater_mac_(uint64_t mac, bool persist) {
+  if (persist) {
+    this->heater_mac_pref_.save(&mac);
+    this->heater_mac_restored_ = true;
+  }
+  if (mac == this->heater_mac_) {
+    this->publish_heater_mac_();
+    return;
+  }
+  ESP_LOGI(TAG, "Heater MAC set to %s", mac == 0 ? "(none)" : format_heater_mac(mac).c_str());
+  // Tear the old link down first: the gattc keeps the previous remote_bda until
+  // the next connect, and a connect issued while the stack is still
+  // DISCONNECTING is dropped. supervise_link_ re-enables the client after 2 s.
+  this->clear_connection_state_();
+  this->parent()->set_enabled(false);
+  this->parent()->set_address(mac);
+  this->heater_mac_ = mac;
+  if (mac != 0) {
+    this->reenable_pending_ = true;
+    this->reconnect_at_ms_ = millis() + 2000;
+  } else {
+    this->reenable_pending_ = false;
+  }
+  this->publish_heater_mac_();
+}
+
+void DieselHeaterBLE::on_mac_text(const std::string &value) {
+  uint64_t mac = 0;
+  if (!parse_heater_mac(value, mac)) {
+    ESP_LOGW(TAG, "Ignoring invalid heater MAC '%s' (expected AA:BB:CC:DD:EE:FF)", value.c_str());
+    // Put the value in use back into the input instead of keeping the typo.
+    this->publish_heater_mac_();
+    return;
+  }
+  this->apply_heater_mac_(mac, true);
+}
+
+void DieselHeaterBLE::publish_heater_mac_() {
+#if defined(USE_ESP32) && defined(USE_TEXT)
+  if (this->mac_text_ == nullptr) return;
+  const std::string mac = format_heater_mac(this->heater_mac_);
+  if (this->mac_text_->state != mac) this->mac_text_->publish_state(mac);
+#endif
+}
+
 void DieselHeaterBLE::loop() {
   const uint32_t now = millis();
   this->supervise_link_(now);
@@ -413,7 +474,7 @@ void DieselHeaterBLE::supervise_link_(uint32_t now) {
   if (this->reenable_pending_) {
     if (static_cast<int32_t>(now - this->reconnect_at_ms_) < 0) return;
     this->reenable_pending_ = false;
-    ESP_LOGI(TAG, "Stale link: re-enabling BLE client");
+    ESP_LOGI(TAG, "Re-enabling BLE client");
     this->parent()->set_enabled(true);
     return;
   }
