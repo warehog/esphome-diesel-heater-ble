@@ -1,0 +1,110 @@
+# Sunster-style diesel heater - AirHeaterBLE protocol family (AA55 / AA66 frames).
+# Entities below are only the controls this protocol actually has.
+substitutions:
+  name: diesel-heater-sunster
+  friendly_name: Sunster diesel heater
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: lolin32_lite
+  variant: esp32
+  framework:
+    type: esp-idf
+
+logger:
+  level: INFO
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+
+time:
+  - platform: sntp
+    id: heater_clock
+    timezone: Europe/Warsaw
+
+external_components:
+  - source: github://warehog/esphome-diesel-heater-ble@ai-refactor
+    components: [diesel_heater_ble]
+
+esp32_ble_tracker:
+
+ble_client:
+  id: ble_client_id
+  # Heater BLE MAC (the controller, not the ESP).
+  mac_address: AA:BB:CC:DD:EE:FF
+
+diesel_heater_ble:
+  id: heater
+  ble_client_id: ble_client_id
+  # auto | aa55_plain | aa55_encrypted | aa66_plain | aa66_encrypted
+  protocol: auto
+  passkey: 1234
+  time_id: heater_clock
+
+climate:
+  - platform: diesel_heater_ble
+    name: "Heater"
+    diesel_heater_ble: heater
+
+sensor:
+  - platform: diesel_heater_ble
+    diesel_heater_ble: heater
+    running_state: {name: "Running State"}
+    error_code: {name: "Error Code"}
+    running_step: {name: "Running Step"}
+    altitude: {name: "Altitude"}
+    running_mode: {name: "Running Mode"}
+    set_level: {name: "Set Level"}
+    set_temp: {name: "Set Temperature"}
+    supply_voltage: {name: "Supply Voltage"}
+    case_temp: {name: "Case Temperature"}
+    cab_temp: {name: "Cabin Temperature"}
+    start_time: {name: "Start Time"}
+    auto_time: {name: "Auto Time"}
+    run_time: {name: "Run Time"}
+    is_auto: {name: "Is Auto"}
+    language: {name: "Language"}
+    temp_offset: {name: "Temperature Offset"}
+    tank_volume: {name: "Tank Volume"}
+    oil_pump_type: {name: "Oil Pump Type"}
+    rf433_on_off: {name: "RF433 On Off"}
+    temp_unit: {name: "Temperature Unit"}
+    altitude_unit: {name: "Altitude Unit"}
+    automatic_heating: {name: "Automatic Heating"}
+
+number:
+  - platform: diesel_heater_ble
+    diesel_heater_ble: heater
+    power_level: {name: "Power Level"}
+    set_temp: {name: "Target Temperature"}
+    # Calibration offset in degrees, -5..5 (AA command 20).
+    temperature_offset: {name: "Temperature Offset"}
+
+switch:
+  - platform: diesel_heater_ble
+    diesel_heater_ble: heater
+    power: {name: "Power"}
+    # Full automatic (AA command 18): the controller stops the burner at the
+    # target and restarts it after the temperature falls.
+    automatic_heating: {name: "Automatic Heating"}
+    # Local BLE gate of the ESP: switching it off disconnects the link so the
+    # phone app can connect to the heater instead.
+    bluetooth: {name: "Bluetooth Link"}
+
+button:
+  - platform: diesel_heater_ble
+    diesel_heater_ble: heater
+    level_up: {name: "Level Up"}
+    level_down: {name: "Level Down"}
+    temp_up: {name: "Temperature Up"}
+    temp_down: {name: "Temperature Down"}
