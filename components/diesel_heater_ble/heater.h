@@ -9,6 +9,7 @@
 #include "esphome/components/esp32_ble_tracker/esp32_ble_tracker.h"
 #include "esphome/core/component.h"
 #include "esphome/core/log.h"
+#include "esphome/core/preferences.h"
 
 #include "protocol.h"
 #include "protocol_aa.h"
@@ -17,6 +18,11 @@
 #include "entity_control.h"
 #include "lifecycle.h"
 #include "state.h"
+#include "mac_address.h"
+
+#if defined(USE_ESP32) && defined(USE_TEXT)
+#include "esphome/components/text/text.h"
+#endif
 
 #if defined(USE_ESP32) && defined(USE_TIME)
 #include "clock_sync.h"
@@ -40,6 +46,11 @@ class RealTimeClock;
 namespace switch_ {
 class Switch;
 }
+#if defined(USE_ESP32) && defined(USE_TEXT)
+namespace text {
+class Text;
+}
+#endif
 namespace diesel_heater_ble {
 
 class DieselHeaterClimate;
@@ -48,6 +59,7 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
  public:
   DieselHeaterBLE() = default;
 
+  void setup() override;
   void loop() override;
   void gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_if_t gattc_if,
                            esp_ble_gattc_cb_param_t *param) override;
@@ -123,6 +135,15 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   // Full automatic: the controller may shut the burner down and restart it,
   // unlike the thermostat mode which only modulates down to the lowest level.
   EntityCommandResult on_automatic_heating_switch(bool state, uint32_t transaction_id = 0);
+
+  // MAC sterownika wpisany w HA / web_server. Zapisuje się w NVS i przestawia
+  // klienta BLE na nowy adres - bez przebudowy firmware.
+#if defined(USE_ESP32) && defined(USE_TEXT)
+  void set_mac_text(text::Text *text) { this->mac_text_ = text; }
+#endif
+  void on_mac_text(const std::string &value);
+  void apply_heater_mac_(uint64_t mac, bool persist);
+  void publish_heater_mac_();
 
   // Climate checks a complete strategy before it constructs a multi-command
   // sequence, so unsupported capabilities cannot produce partial controls.
@@ -201,6 +222,9 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   uint32_t reconnect_at_ms_{0};
   bool reenable_pending_{false};
   bool staleness_reported_{false};
+  uint64_t heater_mac_{0};
+  ESPPreferenceObject heater_mac_pref_{};
+  bool heater_mac_restored_{false};
   uint32_t last_rejection_log_{0};
   uint32_t last_lifecycle_log_{0};
   uint32_t last_delivery_log_{0};
@@ -210,6 +234,9 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   DeliveryEnqueueResult last_delivery_enqueue_{DeliveryEnqueueResult::QUEUED};
   DeliveryFailure last_delivery_failure_{DeliveryFailure::NONE};
 
+#if defined(USE_ESP32) && defined(USE_TEXT)
+  text::Text *mac_text_{nullptr};
+#endif
 #if defined(USE_ESP32) && defined(USE_TIME)
   static constexpr uint32_t kClockSyncDeliveryTag = 0xffffffffU;
   ClockSyncRuntime clock_sync_{};
