@@ -192,6 +192,8 @@ void DieselHeaterBLE::loop() {
         // value 0. It does not select a driver on its own.
         CommandBatch probe = this->selection_.discovery_probe(this->passkey_);
         const DeliveryEnqueueResult queued = this->delivery_.enqueue_control(probe);
+        ESP_LOGD(TAG, "Probe probes=%u size=%u result=%u queued=%u", static_cast<unsigned>(this->selection_.probes_sent()),
+                 static_cast<unsigned>(probe.size()), static_cast<unsigned>(probe.result()), static_cast<unsigned>(queued));
         if (queued == DeliveryEnqueueResult::QUEUED) {
           this->selection_.record_probe();
           this->last_request_ = now;
@@ -322,7 +324,8 @@ bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_add
     }
   }
   this->write_handle_ = write_chr != nullptr ? write_chr->handle : this->handle_;
-  if (write_chr == nullptr) ESP_LOGD(TAG, "Write characteristic not found, writing to the notify handle.");
+  ESP_LOGI(TAG, "Notify handle=%u write handle=%u", this->handle_, this->write_handle_);
+  if (write_chr == nullptr) ESP_LOGW(TAG, "Write characteristic not found, writing to the notify handle.");
   this->lifecycle_.set_characteristic_handle(this->handle_);
   esp_err_t ret = esp_ble_gattc_register_for_notify(gattc_if, remote_bda, this->handle_);
   if (ret != ESP_OK) {
@@ -334,6 +337,13 @@ bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_add
 
 void DieselHeaterBLE::on_notification_received(const std::vector<uint8_t> &data) {
   if (!this->lifecycle_.transport_ready()) return;
+  {
+    char hex_buf[3 * 24 + 1];
+    const size_t shown = data.size() < 24 ? data.size() : 24;
+    for (size_t i = 0; i < shown; ++i) snprintf(hex_buf + 3 * i, 4, "%02X ", data[i]);
+    hex_buf[3 * shown] = 0;
+    ESP_LOGD(TAG, "RX %u: %s", static_cast<unsigned>(data.size()), hex_buf);
+  }
   HeaterState parsed{};
   ParseResult result{};
   if (!this->selection_.parse(data, parsed, result)) {
