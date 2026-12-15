@@ -37,7 +37,7 @@ int main() {
     HeaterState state{};
     const auto frame = hex("abba11cc"  // header + status command
                            "01"        // status: heating
-                           "01"        // mode: thermostat
+                           "00"        // mode: manual
                            "05"        // gear 5
                            "00"
                            "01"        // automatic start/stop on
@@ -52,9 +52,18 @@ int main() {
     assert(result == ParseResult::OK);
     assert(state.variant == ProtocolVariant::BAAB_ABBA);
     assert(state.power.valid && state.power.value);
-    assert(state.operating_mode.valid && state.operating_mode.value == OperatingMode::THERMOSTAT);
-    assert(state.raw_operating_mode.valid && state.raw_operating_mode.value == 2);
+    assert(state.operating_mode.valid && state.operating_mode.value == OperatingMode::MANUAL_LEVEL);
+    assert(state.raw_operating_mode.valid && state.raw_operating_mode.value == 1);
     assert(state.manual_level.valid && state.manual_level.value == 5);
+    assert(!state.target_temperature_c.valid);
+
+    // Thermostat mode: the same byte carries the target temperature.
+    HeaterState thermostat{};
+    const auto thermostat_frame = hex("abba11cc" "02" "01" "16" "03" "01" "0c" "00" "36" "001a" "00" "00" "0000" "0000" "bb");
+    assert(driver.parse(thermostat_frame, thermostat) == ParseResult::OK);
+    assert(thermostat.operating_mode.valid && thermostat.operating_mode.value == OperatingMode::THERMOSTAT);
+    assert(thermostat.target_temperature_c.valid && thermostat.target_temperature_c.value == 22.0f);
+    assert(!thermostat.manual_level.valid);
     assert(state.automatic_heating_enabled.valid && state.automatic_heating_enabled.value);
     assert(state.supply_voltage_v.valid && state.supply_voltage_v.value == 20.0f);
     assert(state.cabin_temperature_c.valid && state.cabin_temperature_c.value == 18.0f);

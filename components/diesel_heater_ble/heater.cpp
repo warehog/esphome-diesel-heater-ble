@@ -324,7 +324,7 @@ bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_add
     }
   }
   this->write_handle_ = write_chr != nullptr ? write_chr->handle : this->handle_;
-  ESP_LOGI(TAG, "Notify handle=%u write handle=%u", this->handle_, this->write_handle_);
+  ESP_LOGD(TAG, "Notify handle=%u write handle=%u", this->handle_, this->write_handle_);
   if (write_chr == nullptr) ESP_LOGW(TAG, "Write characteristic not found, writing to the notify handle.");
   this->lifecycle_.set_characteristic_handle(this->handle_);
   esp_err_t ret = esp_ble_gattc_register_for_notify(gattc_if, remote_bda, this->handle_);
@@ -337,13 +337,6 @@ bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_add
 
 void DieselHeaterBLE::on_notification_received(const std::vector<uint8_t> &data) {
   if (!this->lifecycle_.transport_ready()) return;
-  {
-    char hex_buf[3 * 24 + 1];
-    const size_t shown = data.size() < 24 ? data.size() : 24;
-    for (size_t i = 0; i < shown; ++i) snprintf(hex_buf + 3 * i, 4, "%02X ", data[i]);
-    hex_buf[3 * shown] = 0;
-    ESP_LOGD(TAG, "RX %u: %s", static_cast<unsigned>(data.size()), hex_buf);
-  }
   HeaterState parsed{};
   ParseResult result{};
   if (!this->selection_.parse(data, parsed, result)) {
@@ -410,6 +403,7 @@ void DieselHeaterBLE::try_clock_sync_(uint32_t now) {
   if (!ClockSyncRuntime::minutes_since_midnight(clock_time, minutes_since_midnight)) return;
 
   const ProtocolDriver *driver = this->selection_.driver();
+  if (driver != nullptr && !has_capability(driver->capabilities(), Capability::CLOCK)) return;
   const bool ready = this->lifecycle_.can_publish_state() && this->state_.valid && driver != nullptr;
   const bool delivery_idle = this->delivery_.empty() && this->delivery_.phase() == DeliveryPhase::IDLE;
   if (!this->clock_sync_.should_enqueue(now, ready, delivery_idle, clock_time)) return;

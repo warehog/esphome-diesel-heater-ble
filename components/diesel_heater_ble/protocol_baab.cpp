@@ -67,8 +67,6 @@ ParseResult BaabProtocolDriver::parse(const std::vector<uint8_t> &raw, HeaterSta
     const OperatingMode operating_mode = operating_mode_from_raw(mapped_mode);
     if (is_normalized_operating_mode(operating_mode)) parsed.operating_mode = {operating_mode, true};
   }
-  const uint8_t level = raw[6];
-  if (level >= 1 && level <= 10) parsed.manual_level = {level, true};
   parsed.automatic_heating_enabled = {raw[8] == 0x01, true};
   parsed.supply_voltage_v = {static_cast<float>(raw[9]), true};
   const bool fahrenheit = raw[10] != 0x00;
@@ -78,6 +76,20 @@ ParseResult BaabProtocolDriver::parse(const std::vector<uint8_t> &raw, HeaterSta
                               ? (static_cast<float>(raw[11]) - 22.0f - 32.0f) * 5.0f / 9.0f
                               : static_cast<float>(raw[11]) - 30.0f;
   parsed.cabin_temperature_c = {ambient_c, true};
+  // Byte 6 is the set value: the manual gear in manual mode and the target
+  // temperature (in the reported unit) in thermostat mode. The app labels it
+  // "gear" everywhere, but a frame with mode=01 and 0x16 (22) only reads as
+  // the target temperature.
+  const uint8_t set_value = raw[6];
+  if (!fault) {
+    if (mode == 0x00) {
+      if (set_value >= 1 && set_value <= 10) parsed.manual_level = {set_value, true};
+    } else if (mode == 0x01) {
+      const float target_c = fahrenheit ? (static_cast<float>(set_value) - 32.0f) * 5.0f / 9.0f
+                                        : static_cast<float>(set_value);
+      parsed.target_temperature_c = {target_c, true};
+    }
+  }
   parsed.case_temperature_c = {static_cast<float>((raw[12] << 8) | raw[13]), true};
   const bool imperial = raw[14] != 0x00;
   parsed.reported_altitude_unit = {imperial ? AltitudeUnit::IMPERIAL : AltitudeUnit::METRES, true};
