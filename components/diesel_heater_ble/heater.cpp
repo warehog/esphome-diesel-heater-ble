@@ -179,6 +179,15 @@ void DieselHeaterBLE::loop() {
   });
   this->dispatch_delivery_events_();
   this->log_delivery_failure_();
+  if (this->delivery_.transport_blocked()) {
+    // A submitted write without its completion leaves the controller outcome
+    // unknown, so delivery refuses all further work until the connection
+    // generation ends. Waiting for state_timeout kept the link dead for its
+    // whole window on a controller that merely answered slowly; rebuild it now.
+    ESP_LOGW(TAG, "Write completion timed out; rebuilding BLE link");
+    this->request_reconnect_(now);
+    return;
+  }
 #if defined(USE_ESP32) && defined(USE_TIME)
   this->try_clock_sync_(now);
 #endif
@@ -213,7 +222,11 @@ void DieselHeaterBLE::loop() {
           if (!config_requested) {
             const CommandBatch batch = driver->status(this->passkey_);
             const DeliveryEnqueueResult result = this->delivery_.enqueue_poll(batch);
-            if (result == DeliveryEnqueueResult::QUEUED || result == DeliveryEnqueueResult::POLL_SUPPRESSED)
+            // A blocked transport rejects every enqueue until the link is
+            // rebuilt (handled above); advancing last_request_ keeps the loop
+            // from rebuilding the same batch on every pass while that is pending.
+            if (result == DeliveryEnqueueResult::QUEUED || result == DeliveryEnqueueResult::POLL_SUPPRESSED ||
+                result == DeliveryEnqueueResult::TRANSPORT_BLOCKED)
               this->last_request_ = now;
             this->log_delivery_enqueue_(result);
           }
@@ -227,10 +240,11 @@ void DieselHeaterBLE::loop() {
         const DeliveryEnqueueResult queued = this->delivery_.enqueue_control(probe);
         ESP_LOGD(TAG, "Probe probes=%u size=%u result=%u queued=%u", static_cast<unsigned>(this->selection_.probes_sent()),
                  static_cast<unsigned>(probe.size()), static_cast<unsigned>(probe.result()), static_cast<unsigned>(queued));
-        if (queued == DeliveryEnqueueResult::QUEUED) {
-          this->selection_.record_probe();
+        if (queued == DeliveryEnqueueResult::QUEUED) this->selection_.record_probe();
+        // A blocked transport is rebuilt in loop(); keep the next probe slot
+        // for the next pass instead of rebuilding the batch on every tick.
+        if (queued == DeliveryEnqueueResult::QUEUED || queued == DeliveryEnqueueResult::TRANSPORT_BLOCKED)
           this->last_request_ = now;
-        }
         this->log_delivery_enqueue_(queued);
       } else if (!this->discovery_timeout_logged_) {
         if (this->selection_.invalid_response_seen()) {
@@ -596,6 +610,10 @@ void DieselHeaterBLE::supervise_link_(uint32_t now) {
     ESP_LOGW(TAG, "No controller frame for %u ms; forcing BLE reconnect",
              static_cast<unsigned>(now - this->last_frame_ms_));
   }
+  this->request_reconnect_(now);
+}
+
+void DieselHeaterBLE::request_reconnect_(uint32_t now) {
   this->clear_connection_state_();
   this->node_state = esp32_ble_tracker::ClientState::DISCONNECTING;
   this->parent()->set_enabled(false);

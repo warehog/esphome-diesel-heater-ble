@@ -207,6 +207,39 @@ void test_missing_write_completion_blocks_without_retry_and_disconnect_recovers(
   assert(transport.writes.size() == 2);  // A fresh connection generation recovers.
 }
 
+void test_write_timeout_is_configurable_and_blocks_at_the_configured_bound() {
+  // The default leaves room for a controller that answers a Write Request in
+  // ~1 s while the notify-enable descriptor write is still in the GATT queue.
+  assert(CommandDelivery::kWriteCompletionTimeoutMs >= 3000);
+
+  CommandDelivery delivery;
+  delivery.set_write_completion_timeout(4500);
+  FakeClock clock;
+  FakeTransport transport;
+  assert(delivery.enqueue_control(batch({3})) == DeliveryEnqueueResult::QUEUED);
+  tick(delivery, clock, transport);
+  assert(delivery.has_in_flight_write());
+  clock.now = static_cast<uint32_t>(clock.now + 4499);
+  tick(delivery, clock, transport);
+  assert(delivery.has_in_flight_write() && !delivery.transport_blocked());
+  clock.now = static_cast<uint32_t>(clock.now + 1);
+  tick(delivery, clock, transport);
+  assert(delivery.transport_blocked());
+  assert(delivery.last_failure() == DeliveryFailure::WRITE_COMPLETION_TIMEOUT);
+
+  // Zero is clamped instead of disabling the bound.
+  CommandDelivery clamped;
+  clamped.set_write_completion_timeout(0);
+  FakeClock clamp_clock;
+  FakeTransport clamp_transport;
+  assert(clamped.enqueue_control(batch({3})) == DeliveryEnqueueResult::QUEUED);
+  tick(clamped, clamp_clock, clamp_transport);
+  assert(clamped.has_in_flight_write());
+  clamp_clock.now = static_cast<uint32_t>(clamp_clock.now + 1);
+  tick(clamped, clamp_clock, clamp_transport);
+  assert(clamped.transport_blocked());
+}
+
 void test_millis_wraparound_and_disconnect_clear() {
   CommandDelivery delivery;
   FakeClock clock{0xfffffff0u};
@@ -380,6 +413,7 @@ int main() {
   test_retries_timeout_and_write_failure_are_bounded();
   test_overflow_dependent_ordering_and_poll_fairness();
   test_missing_write_completion_blocks_without_retry_and_disconnect_recovers();
+  test_write_timeout_is_configurable_and_blocks_at_the_configured_bound();
   test_millis_wraparound_and_disconnect_clear();
   test_tagged_controls_report_completion_and_async_failure();
   test_partial_tagged_enqueue_can_be_cancelled_before_any_write();

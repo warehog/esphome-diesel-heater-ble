@@ -13,6 +13,7 @@ CONF_TIME_ID = "time_id"
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_STATE_TIMEOUT = "state_timeout"
 CONF_ACK_TIMEOUT = "ack_timeout"
+CONF_WRITE_TIMEOUT = "write_timeout"
 CONF_RETRIES = "retries"
 CONF_SERVICE_UUID = "service_uuid"
 CONF_CHARACTERISTIC_UUID = "characteristic_uuid"
@@ -54,6 +55,11 @@ CONFIG_SCHEMA = (
         # miss. The controller echoes promptly, so a shorter wait plus one resend
         # bounds a command at ~1.6 s instead of 4.5 s.
         cv.Optional(CONF_ACK_TIMEOUT, default="800ms"): cv.positive_time_period_milliseconds,
+        # How long a GATT write may stay without its completion. Some
+        # controllers answer a Write Request in ~1 s and the first frame also
+        # queues behind the notify-enable descriptor write; after this bound
+        # the link is rebuilt instead of waiting for state_timeout.
+        cv.Optional(CONF_WRITE_TIMEOUT, default="3000ms"): cv.positive_time_period_milliseconds,
         cv.Optional(CONF_RETRIES, default=1): cv.int_range(min=0, max=5),
         # GATT UUIDs; the AirHeaterCC family uses service FFF0 with a separate
         # notify (FFF1) and write (FFF2) characteristic.
@@ -73,6 +79,7 @@ async def to_code(config):
     cg.add(var.set_poll_interval(config[CONF_POLL_INTERVAL].total_milliseconds))
     cg.add(var.set_state_timeout(config[CONF_STATE_TIMEOUT].total_milliseconds))
     cg.add(var.set_command_timings(config[CONF_ACK_TIMEOUT].total_milliseconds, config[CONF_RETRIES]))
+    cg.add(var.set_write_timeout(config[CONF_WRITE_TIMEOUT].total_milliseconds))
     cg.add(var.set_service_uuid(str(config[CONF_SERVICE_UUID])))
     cg.add(var.set_characteristic_uuid(str(config[CONF_CHARACTERISTIC_UUID])))
     if CONF_WRITE_UUID in config:
