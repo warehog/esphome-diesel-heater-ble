@@ -55,7 +55,12 @@ class CommandDelivery {
  public:
   static constexpr std::size_t kQueueCapacity = 4;
   static constexpr uint8_t kMaxRetries = 2;
-  static constexpr uint32_t kWriteCompletionTimeoutMs = 1000;
+  // A write completion is transport confirmation only; the controller's
+  // acknowledgement has its own wait (ack_timeout_ms_). One second proved too
+  // tight on a Vevor XMZ-W-03: the controller answers a Write Request in
+  // ~0.98 s, and on connect the first frame also queues behind the
+  // notify-enable descriptor write, so the completion cannot arrive in time.
+  static constexpr uint32_t kWriteCompletionTimeoutMs = 3000;
   static constexpr uint32_t kAcknowledgementTimeoutMs = 1500;
 
   // The acknowledgement wait exists only because an echo can be missed. When
@@ -65,6 +70,14 @@ class CommandDelivery {
   void set_timings(uint32_t ack_timeout_ms, uint8_t max_retries) {
     this->ack_timeout_ms_ = ack_timeout_ms == 0 ? 1 : ack_timeout_ms;
     this->max_retries_ = max_retries;
+  }
+
+  // Bounds how long a submitted write may stay without its GATT completion.
+  // On expiry the transport blocks; the caller is expected to rebuild the link
+  // instead of waiting for liveness supervision, because a late completion of
+  // the abandoned write cannot be told apart from the next frame's.
+  void set_write_completion_timeout(uint32_t write_timeout_ms) {
+    this->write_completion_timeout_ms_ = write_timeout_ms == 0 ? 1 : write_timeout_ms;
   }
 
   DeliveryEnqueueResult enqueue_control(const CommandBatch &batch, uint32_t tag = 0) {
@@ -96,7 +109,7 @@ class CommandDelivery {
     // Retrying it could overlap an eventual GATT operation, so fail closed and
     // reject all further work until the connection is reset.
     if (this->phase_ == DeliveryPhase::WRITE_PENDING &&
-        elapsed_(now, this->write_started_at_) >= kWriteCompletionTimeoutMs) {
+        elapsed_(now, this->write_started_at_) >= this->write_completion_timeout_ms_) {
       this->block_transport_(DeliveryFailure::WRITE_COMPLETION_TIMEOUT);
       return;
     }
@@ -340,6 +353,7 @@ class CommandDelivery {
   uint8_t frame_index_{0};
   uint8_t retries_{0};
   uint32_t ack_timeout_ms_{kAcknowledgementTimeoutMs};
+  uint32_t write_completion_timeout_ms_{kWriteCompletionTimeoutMs};
   uint8_t max_retries_{kMaxRetries};
   DeliveryPhase phase_{DeliveryPhase::IDLE};
   DeliveryFailure last_failure_{DeliveryFailure::NONE};

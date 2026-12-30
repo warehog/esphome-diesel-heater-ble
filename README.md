@@ -51,8 +51,16 @@ Command latency and link supervision are configurable:
 |---|---|---|
 | `poll_interval` | `500ms` | status request cadence; the controller answers every request, so the app's one-second tick is not a device limit |
 | `ack_timeout` | `800ms` | how long one frame waits for its echoed command before it is resent |
+| `write_timeout` | `3000ms` | how long a write may stay without its GATT completion before the BLE link is rebuilt |
 | `retries` | `1` | resends after a missed echo; the bound is `ack_timeout × (retries + 1)` per frame |
 | `state_timeout` | `15s` | silence with an established link that marks every entity unavailable and rebuilds the BLE link |
+
+A write that never completes no longer keeps the link blocked until
+`state_timeout`: delivery still fails closed (a late completion cannot be told
+apart from the next frame's), but the component now rebuilds the BLE link
+immediately instead of waiting for liveness supervision. The default
+`write_timeout` covers controllers that answer a Write Request in about a
+second, including the queued notify-enable descriptor write on connect.
 
 A control no longer waits behind a poll that is already awaiting its echo: the
 poll is expendable and is dropped, so a command is written on the next loop

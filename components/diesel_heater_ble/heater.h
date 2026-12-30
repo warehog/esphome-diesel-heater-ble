@@ -216,6 +216,9 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   void set_command_timings(uint32_t ack_timeout_ms, uint8_t retries) {
     this->delivery_.set_timings(ack_timeout_ms, retries);
   }
+  // A write that never completes leaves the GATT state unknown: delivery blocks
+  // and the loop rebuilds the BLE link instead of waiting for state_timeout.
+  void set_write_timeout(uint32_t timeout_ms) { this->delivery_.set_write_completion_timeout(timeout_ms); }
 #if defined(USE_ESP32) && defined(USE_TIME)
   void set_time(time::RealTimeClock *time) { this->time_ = time; }
 #endif
@@ -229,6 +232,7 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
 #endif
   bool state_matches_current_command_(const HeaterState &state) const;
   void clear_connection_state_();
+  void request_reconnect_(uint32_t now);
   void supervise_link_(uint32_t now);
   void publish_unavailable_entities_(AvailabilityMask entities);
   void log_admission_rejection_(CommandAdmission result);
