@@ -13,7 +13,7 @@ replace them. Both expect the component from this repository:
 
 ```yaml
 external_components:
-  - source: github://warehog/esphome-diesel-heater-ble@ai-refactor
+  - source: github://warehog/esphome-diesel-heater-ble@main
     components: [diesel_heater_ble]
 ```
 

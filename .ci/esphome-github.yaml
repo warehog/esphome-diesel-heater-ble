@@ -24,7 +24,7 @@ external_components:
   - source:
       type: git
       url: https://github.com/warehog/esphome-diesel-heater-ble.git
-      ref: !env_var COMPONENT_REF ai-refactor
+      ref: !env_var COMPONENT_REF main
       path: components
     components: [diesel_heater_ble]
     refresh: 0s

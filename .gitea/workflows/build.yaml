@@ -3,8 +3,8 @@ name: Build firmware from the published component
 on:
   push:
     branches:
-      - ai-refactor
-      - fix/command-latency-and-link-supervision
+      - main
+      - 'fix/**'
   pull_request:
   workflow_dispatch:
 
