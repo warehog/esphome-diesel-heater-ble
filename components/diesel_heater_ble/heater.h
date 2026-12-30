@@ -111,6 +111,17 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   EntityCommandResult on_level_down_button_press();
   EntityCommandResult on_temp_up_button_press();
   EntityCommandResult on_temp_down_button_press();
+  // AirHeaterCC-family buttons: ventilation and the two unit switches.
+  void set_ventilation_button(button::Button *button) { ventilation_button_ = button; }
+  void set_temp_unit_c_button(button::Button *button) { temp_unit_c_button_ = button; }
+  void set_temp_unit_f_button(button::Button *button) { temp_unit_f_button_ = button; }
+  void set_altitude_unit_m_button(button::Button *button) { altitude_unit_m_button_ = button; }
+  void set_altitude_unit_ft_button(button::Button *button) { altitude_unit_ft_button_ = button; }
+  EntityCommandResult on_ventilation_button_press();
+  EntityCommandResult on_temp_unit_c_button_press();
+  EntityCommandResult on_temp_unit_f_button_press();
+  EntityCommandResult on_altitude_unit_m_button_press();
+  EntityCommandResult on_altitude_unit_ft_button_press();
 #endif
 
   // Number setters
@@ -121,16 +132,32 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
     temperature_offset_number_ = number;
     availability_.register_entity(AvailabilityEntity::TEMPERATURE_OFFSET_NUMBER);
   }
+  // HeaterCC thermostat hysteresis offsets (the AA offset above is a
+  // calibration and means something else, so these are separate entities).
+  void set_startup_offset_number(number::Number *number) { startup_offset_number_ = number; }
+  void set_shutdown_offset_number(number::Number *number) { shutdown_offset_number_ = number; }
 #endif
   EntityCommandResult on_power_level_number(float value, uint32_t transaction_id = 0);
   EntityCommandResult on_temp_number(float value, uint32_t transaction_id = 0);
   EntityCommandResult on_temperature_offset_number(float value, uint32_t transaction_id = 0);
+  EntityCommandResult on_startup_offset_number(float value, uint32_t transaction_id = 0);
+  EntityCommandResult on_shutdown_offset_number(float value, uint32_t transaction_id = 0);
+  // Thermostat setpoint range of the selected protocol (AA 8..36 C, BAAB from
+  // 5 C). Exposed so climate and the target number share one bound.
+  float min_target_temperature_c() const;
+  float max_target_temperature_c() const;
 
   // Switch setter
 #if defined(USE_ESP32) && defined(USE_SWITCH)
   void set_power_switch(switch_::Switch *sw) { power_switch_ = sw; }
   void set_automatic_heating_switch(switch_::Switch *sw) { automatic_heating_switch_ = sw; }
+  void set_high_altitude_switch(switch_::Switch *sw) { high_altitude_switch_ = sw; }
+  void set_bluetooth_switch(switch_::Switch *sw) { bluetooth_switch_ = sw; }
 #endif
+  EntityCommandResult on_high_altitude_switch(bool state, uint32_t transaction_id = 0);
+  // Local BLE gate: off = disconnect and stop reconnecting so the phone app
+  // can take the heater; on = resume within ~2 s.
+  void on_bluetooth_switch(bool state);
   EntityCommandResult on_power_switch(bool state, uint32_t transaction_id = 0);
   // Full automatic: the controller may shut the burner down and restart it,
   // unlike the thermostat mode which only modulates down to the lowest level.
@@ -160,6 +187,17 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   HeaterState get_state() { return this->state_; }
   void set_protocol(ProtocolVariant protocol) { this->selection_.set_configured(protocol); }
   void set_passkey(uint16_t passkey) { this->passkey_ = passkey; }
+  // GATT UUIDs. AirHeaterCC-family controllers expose service FFF0 with a
+  // separate notify and write characteristic instead of the AA ffe0/ffe1 pair.
+  void set_service_uuid(const std::string &uuid) {
+    this->service_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid);
+    this->service_uuid_str_ = uuid;
+  }
+  void set_characteristic_uuid(const std::string &uuid) {
+    this->characteristic_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid);
+    this->write_uuid_ = this->characteristic_uuid_;
+  }
+  void set_write_uuid(const std::string &uuid) { this->write_uuid_ = esp32_ble_tracker::ESPBTUUID::from_raw(uuid); }
   // Status cadence. The controller answers a request immediately, so nothing
   // in the device forces the app-derived one-second poll; it stays the default
   // because it is the only cadence observed on real hardware, but a shorter
@@ -200,9 +238,13 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   void log_lifecycle_(const char *message);
 
   uint16_t handle_{0};
+  uint16_t write_handle_{0};
+  std::string service_uuid_str_{"0000ffe0-0000-1000-8000-00805f9b34fb"};
   esp32_ble_tracker::ESPBTUUID service_uuid_ =
       esp32_ble_tracker::ESPBTUUID::from_raw("0000ffe0-0000-1000-8000-00805f9b34fb");
   esp32_ble_tracker::ESPBTUUID characteristic_uuid_ =
+      esp32_ble_tracker::ESPBTUUID::from_raw("0000ffe1-0000-1000-8000-00805f9b34fb");
+  esp32_ble_tracker::ESPBTUUID write_uuid_ =
       esp32_ble_tracker::ESPBTUUID::from_raw("0000ffe1-0000-1000-8000-00805f9b34fb");
 
   HeaterState state_;
@@ -215,6 +257,7 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   bool discovery_timeout_logged_{false};
 
   uint32_t last_request_{0};
+  uint32_t last_config_poll_{0};
   uint32_t last_update_{0};
   uint32_t last_frame_ms_{0};
   uint32_t poll_interval_ms_{1000};
@@ -229,6 +272,10 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   uint32_t last_lifecycle_log_{0};
   uint32_t last_delivery_log_{0};
   static constexpr uint32_t kTemperatureOffsetDeliveryTag = 0xfffffffeU;
+  static constexpr uint32_t kStartupOffsetDeliveryTag = 0xfffffffdU;
+  static constexpr uint32_t kShutdownOffsetDeliveryTag = 0xfffffffcU;
+  static constexpr uint32_t kHighAltitudeDeliveryTag = 0xfffffffbU;
+  static constexpr uint32_t kAuxiliaryDeliveryTag = 0xfffffffaU;
   CommandAdmission last_admission_rejection_{CommandAdmission::READY};
   CommandResult last_batch_rejection_{CommandResult::READY};
   DeliveryEnqueueResult last_delivery_enqueue_{DeliveryEnqueueResult::QUEUED};
@@ -274,18 +321,28 @@ class DieselHeaterBLE : public Component, public ble_client::BLEClientNode {
   button::Button *level_down_button_{};
   button::Button *temp_up_button_{};
   button::Button *temp_down_button_{};
+  button::Button *ventilation_button_{};
+  button::Button *temp_unit_c_button_{};
+  button::Button *temp_unit_f_button_{};
+  button::Button *altitude_unit_m_button_{};
+  button::Button *altitude_unit_ft_button_{};
 #endif
 
 #if defined(USE_ESP32) && defined(USE_NUMBER)
   number::Number *power_level_number_{};
   number::Number *set_temp_number_{};
   number::Number *temperature_offset_number_{};
+  number::Number *startup_offset_number_{};
+  number::Number *shutdown_offset_number_{};
 #endif
 
 #if defined(USE_ESP32) && defined(USE_SWITCH)
   switch_::Switch *power_switch_{};
   switch_::Switch *automatic_heating_switch_{};
+  switch_::Switch *high_altitude_switch_{};
+  switch_::Switch *bluetooth_switch_{};
 #endif
+  bool bluetooth_enabled_{true};
 
 #if defined(USE_ESP32) && defined(USE_CLIMATE)
   DieselHeaterClimate *climate_{};

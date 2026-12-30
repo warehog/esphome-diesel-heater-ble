@@ -34,6 +34,22 @@ class TemperatureOffsetNumber : public number::Number, public Parented<DieselHea
   void control(float value) override { this->parent_->on_temperature_offset_number(value); }
 };
 
+class StartupOffsetNumber : public number::Number, public Parented<DieselHeaterBLE> {
+ public:
+  StartupOffsetNumber() = default;
+
+ protected:
+  void control(float value) override { this->parent_->on_startup_offset_number(value); }
+};
+
+class ShutdownOffsetNumber : public number::Number, public Parented<DieselHeaterBLE> {
+ public:
+  ShutdownOffsetNumber() = default;
+
+ protected:
+  void control(float value) override { this->parent_->on_shutdown_offset_number(value); }
+};
+
 }  // namespace diesel_heater_ble
 }  // namespace esphome
 

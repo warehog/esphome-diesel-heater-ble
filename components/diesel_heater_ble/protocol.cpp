@@ -1,6 +1,7 @@
 #include "protocol.h"
 
 #include "protocol_aa.h"
+#include "protocol_baab.h"
 
 namespace esphome {
 namespace diesel_heater_ble {
@@ -9,16 +10,19 @@ const AAProtocolDriver kDrivers[] = {
     AAProtocolDriver(ProtocolVariant::MD1_AA55_PLAIN), AAProtocolDriver(ProtocolVariant::MD2_AA55_ENCRYPTED),
     AAProtocolDriver(ProtocolVariant::MD3_AA66_PLAIN), AAProtocolDriver(ProtocolVariant::MD4_AA66_ENCRYPTED),
 };
+const BaabProtocolDriver kBaabDriver{};
 }  // namespace
 
 const ProtocolDriver *ProtocolRegistry::find(ProtocolVariant variant) {
   for (const auto &driver : kDrivers) if (driver.variant() == variant) return &driver;
+  if (kBaabDriver.variant() == variant) return &kBaabDriver;
   return nullptr;
 }
 
 const ProtocolDriver *ProtocolRegistry::parse_and_find(const std::vector<uint8_t> &raw, HeaterState &state,
                                                         ParseResult &result) {
-  const ProtocolVariant variant = AAProtocolDriver::detect_variant(raw);
+  const ProtocolVariant variant = BaabProtocolDriver::looks_like_baab(raw) ? ProtocolVariant::BAAB_ABBA
+                                                                            : AAProtocolDriver::detect_variant(raw);
   const ProtocolDriver *driver = find(variant);
   if (driver == nullptr) {
     if (variant == ProtocolVariant::UNKNOWN)
@@ -47,7 +51,10 @@ bool ProtocolSelection::parse(const std::vector<uint8_t> &raw, HeaterState &stat
     return false;
   }
 
-  HeaterState parsed{};
+  // Seed with the current state so per-message protocols (BAAB answers
+  // configuration in its own frame) can merge instead of replacing everything.
+  // Whole-frame drivers (AA, BAAB status) build a fresh state themselves.
+  HeaterState parsed = state;
   result = candidate->parse(raw, parsed);
   if (result != ParseResult::OK) {
     this->invalid_response_seen_ = true;
@@ -64,6 +71,10 @@ bool ProtocolSelection::parse(const std::vector<uint8_t> &raw, HeaterState &stat
 }
 
 CommandBatch ProtocolSelection::discovery_probe(uint16_t passkey) const {
+  if (this->configured_ == ProtocolVariant::BAAB_ABBA) {
+    if (!this->should_probe()) return CommandBatch::with_result(CommandResult::NO_CHANGE);
+    return kBaabDriver.status(passkey);
+  }
   if (!AAProtocolDriver::valid_passkey(passkey)) return CommandBatch::with_result(CommandResult::INVALID_VALUE);
   if (!this->should_probe()) return CommandBatch::with_result(CommandResult::NO_CHANGE);
   CommandBatch probe = CommandBatch::with_result(CommandResult::READY);

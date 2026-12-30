@@ -30,6 +30,11 @@
 
 This repository contains an ESPHome external component that enables control of Bluetooth‐enabled diesel heaters.
 
+Ready-made configurations with only the controls each protocol supports:
+[examples/sunster-aa55.yaml](examples/sunster-aa55.yaml) (AA55/AA66) and
+[examples/fdik-u7.yaml](examples/fdik-u7.yaml) (BAAB, FDik U7) — entity table in
+[examples/README.md](examples/README.md).
+
 The component accepts `protocol: auto` (default), `aa55_plain`,
 `aa55_encrypted`, `aa66_plain`, or `aa66_encrypted`, and a decimal `passkey`
 from 1 through 9999 (default `1234`). `auto` activates only after a complete

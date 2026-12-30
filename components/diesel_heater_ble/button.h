@@ -41,6 +41,46 @@ class TempDownButton : public button::Button, public Parented<DieselHeaterBLE> {
   void press_action() override { this->parent_->on_temp_down_button_press(); }
 };
 
+class VentilationButton : public button::Button, public Parented<DieselHeaterBLE> {
+ public:
+  VentilationButton() = default;
+
+ protected:
+  void press_action() override { this->parent_->on_ventilation_button_press(); }
+};
+
+class TempUnitCButton : public button::Button, public Parented<DieselHeaterBLE> {
+ public:
+  TempUnitCButton() = default;
+
+ protected:
+  void press_action() override { this->parent_->on_temp_unit_c_button_press(); }
+};
+
+class TempUnitFButton : public button::Button, public Parented<DieselHeaterBLE> {
+ public:
+  TempUnitFButton() = default;
+
+ protected:
+  void press_action() override { this->parent_->on_temp_unit_f_button_press(); }
+};
+
+class AltitudeUnitMButton : public button::Button, public Parented<DieselHeaterBLE> {
+ public:
+  AltitudeUnitMButton() = default;
+
+ protected:
+  void press_action() override { this->parent_->on_altitude_unit_m_button_press(); }
+};
+
+class AltitudeUnitFtButton : public button::Button, public Parented<DieselHeaterBLE> {
+ public:
+  AltitudeUnitFtButton() = default;
+
+ protected:
+  void press_action() override { this->parent_->on_altitude_unit_ft_button_press(); }
+};
+
 }  // namespace diesel_heater_ble
 }  // namespace esphome
 

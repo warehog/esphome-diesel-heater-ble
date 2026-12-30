@@ -29,6 +29,28 @@ class ProtocolDriver {
   // Constant-temperature start/stop (full automatic) - independent of the
   // manual/thermostat operating mode.
   virtual CommandBatch automatic_heating(const HeaterState &state, uint16_t passkey, bool enabled) const = 0;
+
+  // AirHeaterCC-family controls. The AA family has none of them and answers
+  // UNSUPPORTED, which keeps the entity surface per protocol.
+  virtual CommandBatch config_query() const = 0;
+  virtual CommandBatch ventilation(const HeaterState &state, uint16_t passkey) const = 0;
+  virtual CommandBatch high_altitude(const HeaterState &state, uint16_t passkey, bool enabled) const = 0;
+  virtual CommandBatch temperature_unit(const HeaterState &state, uint16_t passkey, TemperatureUnit unit) const = 0;
+  virtual CommandBatch altitude_unit(const HeaterState &state, uint16_t passkey, AltitudeUnit unit) const = 0;
+  virtual CommandBatch startup_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const = 0;
+  virtual CommandBatch shutdown_offset(const HeaterState &state, uint16_t passkey, uint8_t offset) const = 0;
+
+  // Thermostat setpoint range in Celsius. The AA family accepts 8..36; the
+  // AirHeaterCC (BAAB) controller accepts setpoints down to 5.
+  virtual float min_target_temperature_c() const = 0;
+  virtual float max_target_temperature_c() const = 0;
+
+  // True when the controller echoes the command frame (AA family). BAAB has no
+  // echo: the GATT write completion is the delivery confirmation and the next
+  // status reply reports the resulting state. Waiting for an echo there made
+  // every command sit through the whole ack timeout and retry its frame - for
+  // the A1 toggle that retry simply toggled the heater back off.
+  virtual bool echoes_command() const = 0;
 };
 
 // This registry is the sole response-driver selection path. It contains a
@@ -60,6 +82,11 @@ class ProtocolSelection {
   }
 
   const ProtocolDriver *driver() const { return this->driver_; }
+  // Driver of an explicitly configured protocol, usable before the first
+  // response resolves the variant (e.g. for entity traits at setup).
+  const ProtocolDriver *configured_driver() const {
+    return this->configured_ == ProtocolVariant::UNKNOWN ? nullptr : ProtocolRegistry::find(this->configured_);
+  }
   ProtocolVariant configured() const { return this->configured_; }
   bool should_probe() const { return this->driver_ == nullptr && this->probes_sent_ < kMaxDiscoveryProbes; }
   bool timed_out() const { return this->driver_ == nullptr && this->probes_sent_ >= kMaxDiscoveryProbes; }

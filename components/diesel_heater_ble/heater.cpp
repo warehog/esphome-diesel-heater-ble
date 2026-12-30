@@ -111,6 +111,15 @@ void DieselHeaterBLE::setup() {
     this->heater_mac_ = this->parent()->get_address();
   }
   this->publish_heater_mac_();
+#if defined(USE_ESP32) && defined(USE_NUMBER)
+  if (this->set_temp_number_ != nullptr) {
+    this->set_temp_number_->traits.set_min_value(this->min_target_temperature_c());
+    this->set_temp_number_->traits.set_max_value(this->max_target_temperature_c());
+  }
+#endif
+#if defined(USE_ESP32) && defined(USE_SWITCH)
+  if (this->bluetooth_switch_ != nullptr) this->bluetooth_switch_->publish_state(true);
+#endif
 }
 
 void DieselHeaterBLE::apply_heater_mac_(uint64_t mac, bool persist) {
@@ -164,8 +173,9 @@ void DieselHeaterBLE::loop() {
   this->dispatch_delivery_events_();
   this->delivery_.tick(now, [this](const CommandFrame &frame) {
     CommandFrame writable_frame = frame;
-    return this->ble_write_chr(this->parent()->get_gattc_if(), this->parent()->get_remote_bda(), this->handle_,
-                               writable_frame.data(), writable_frame.size());
+    return this->ble_write_chr(this->parent()->get_gattc_if(), this->parent()->get_remote_bda(),
+                               this->write_handle_ != 0 ? this->write_handle_ : this->handle_, writable_frame.data(),
+                               writable_frame.size());
   });
   this->dispatch_delivery_events_();
   this->log_delivery_failure_();
@@ -178,11 +188,35 @@ void DieselHeaterBLE::loop() {
       if (driver != nullptr) {
         const CommandAdmission admission = this->lifecycle_.admit(capability_bits(Capability::STATUS), true);
         if (admission == CommandAdmission::READY) {
-          const CommandBatch batch = driver->status(this->passkey_);
-          const DeliveryEnqueueResult result = this->delivery_.enqueue_poll(batch);
-          if (result == DeliveryEnqueueResult::QUEUED || result == DeliveryEnqueueResult::POLL_SUPPRESSED)
-            this->last_request_ = now;
-          this->log_delivery_enqueue_(result);
+          // Slow configuration poll (BAAB: thermostat offsets). Protocols
+          // without a config query answer UNSUPPORTED and are stamped once.
+          bool config_requested = false;
+          if (now - this->last_config_poll_ >= 5000) {
+            const CommandBatch config = driver->config_query();
+            if (config.sendable()) {
+              const DeliveryEnqueueResult config_result = this->delivery_.enqueue_poll(config);
+              this->log_delivery_enqueue_(config_result);
+              if (config_result == DeliveryEnqueueResult::QUEUED) {
+                this->last_config_poll_ = now;
+                this->last_request_ = now;
+                config_requested = true;
+              } else if (config_result == DeliveryEnqueueResult::TRANSPORT_BLOCKED) {
+                this->last_config_poll_ = now;
+                config_requested = true;
+              }
+              // POLL_SUPPRESSED: the link was busy with a status poll; leave
+              // the deadline untouched and take the next idle slot.
+            } else {
+              this->last_config_poll_ = now;
+            }
+          }
+          if (!config_requested) {
+            const CommandBatch batch = driver->status(this->passkey_);
+            const DeliveryEnqueueResult result = this->delivery_.enqueue_poll(batch);
+            if (result == DeliveryEnqueueResult::QUEUED || result == DeliveryEnqueueResult::POLL_SUPPRESSED)
+              this->last_request_ = now;
+            this->log_delivery_enqueue_(result);
+          }
         } else {
           this->log_admission_rejection_(admission);
         }
@@ -191,6 +225,8 @@ void DieselHeaterBLE::loop() {
         // value 0. It does not select a driver on its own.
         CommandBatch probe = this->selection_.discovery_probe(this->passkey_);
         const DeliveryEnqueueResult queued = this->delivery_.enqueue_control(probe);
+        ESP_LOGD(TAG, "Probe probes=%u size=%u result=%u queued=%u", static_cast<unsigned>(this->selection_.probes_sent()),
+                 static_cast<unsigned>(probe.size()), static_cast<unsigned>(probe.result()), static_cast<unsigned>(queued));
         if (queued == DeliveryEnqueueResult::QUEUED) {
           this->selection_.record_probe();
           this->last_request_ = now;
@@ -254,8 +290,13 @@ void DieselHeaterBLE::gattc_event_handler(esp_gattc_cb_event_t event, esp_gatt_i
       break;
 
     case ESP_GATTC_WRITE_CHAR_EVT:
-      if (param->write.conn_id == this->parent()->get_conn_id() && param->write.handle == this->handle_)
-        this->delivery_.on_write_complete(millis(), param->write.status == ESP_GATT_OK);
+      if (param->write.conn_id == this->parent()->get_conn_id() &&
+          param->write.handle == (this->write_handle_ != 0 ? this->write_handle_ : this->handle_)) {
+        const bool write_ok = param->write.status == ESP_GATT_OK;
+        this->delivery_.on_write_complete(millis(), write_ok);
+        const ProtocolDriver *driver = this->selection_.driver();
+        if (write_ok && driver != nullptr && !driver->echoes_command()) this->delivery_.confirm_written();
+      }
       break;
 
     case ESP_GATTC_READ_CHAR_EVT:
@@ -290,12 +331,38 @@ bool DieselHeaterBLE::ble_read_chr(esp_gatt_if_t gattc_if, esp_bd_addr_t remote_
 }
 
 bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_addr_t remote_bda) {
+  auto *service = this->parent()->get_service(this->service_uuid_);
   auto *chr = this->parent()->get_characteristic(this->service_uuid_, this->characteristic_uuid_);
-  if (!chr) {
-    ESP_LOGD(TAG, "Characteristic not found.");
+  if (chr == nullptr && service != nullptr) {
+    // AirHeaterCC controllers do not pin the notify characteristic: the app
+    // subscribes to whatever characteristic in the service advertises notify.
+    for (auto *candidate : service->characteristics) {
+      if (candidate == nullptr) continue;
+      if ((candidate->properties & ESP_GATT_CHAR_PROP_BIT_NOTIFY) == 0) continue;
+      chr = candidate;
+      ESP_LOGI(TAG, "Notify characteristic %04x (auto-detected)", candidate->handle);
+      break;
+    }
+  }
+  if (chr == nullptr) {
+    ESP_LOGW(TAG, "Notify characteristic not found in service %s.", this->service_uuid_str_.c_str());
     return false;
   }
   this->handle_ = chr->handle;
+  // The write characteristic may be a different attribute (FFF2 next to a
+  // notify FFF1 on AirHeaterCC controllers); fall back to the notify handle.
+  auto *write_chr = this->parent()->get_characteristic(this->service_uuid_, this->write_uuid_);
+  if (write_chr == nullptr && service != nullptr) {
+    for (auto *candidate : service->characteristics) {
+      if (candidate == nullptr || candidate->handle == this->handle_) continue;
+      if ((candidate->properties & (ESP_GATT_CHAR_PROP_BIT_WRITE | ESP_GATT_CHAR_PROP_BIT_WRITE_NR)) == 0) continue;
+      write_chr = candidate;
+      break;
+    }
+  }
+  this->write_handle_ = write_chr != nullptr ? write_chr->handle : this->handle_;
+  ESP_LOGD(TAG, "Notify handle=%u write handle=%u", this->handle_, this->write_handle_);
+  if (write_chr == nullptr) ESP_LOGW(TAG, "Write characteristic not found, writing to the notify handle.");
   this->lifecycle_.set_characteristic_handle(this->handle_);
   esp_err_t ret = esp_ble_gattc_register_for_notify(gattc_if, remote_bda, this->handle_);
   if (ret != ESP_OK) {
@@ -307,7 +374,8 @@ bool DieselHeaterBLE::ble_register_for_notify(esp_gatt_if_t gattc_if, esp_bd_add
 
 void DieselHeaterBLE::on_notification_received(const std::vector<uint8_t> &data) {
   if (!this->lifecycle_.transport_ready()) return;
-  HeaterState parsed{};
+  // Seed with the current state: BAAB configuration replies merge onto it.
+  HeaterState parsed = this->state_;
   ParseResult result{};
   if (!this->selection_.parse(data, parsed, result)) {
     if (!this->discovery_response_failure_logged_) {
@@ -330,9 +398,27 @@ void DieselHeaterBLE::on_notification_received(const std::vector<uint8_t> &data)
   this->last_update_ = now;
 }
 
+float DieselHeaterBLE::min_target_temperature_c() const {
+  const ProtocolDriver *driver = this->selection_.driver();
+  if (driver == nullptr) driver = this->selection_.configured_driver();
+  return driver != nullptr ? driver->min_target_temperature_c() : EntityControlPolicy::kMinTemperatureC;
+}
+
+float DieselHeaterBLE::max_target_temperature_c() const {
+  const ProtocolDriver *driver = this->selection_.driver();
+  if (driver == nullptr) driver = this->selection_.configured_driver();
+  return driver != nullptr ? driver->max_target_temperature_c() : EntityControlPolicy::kMaxTemperatureC;
+}
+
 EntityCommandResult DieselHeaterBLE::admit_command_(EntityOperation operation, float value) {
+  // The setpoint range depends on the protocol: AA starts at 8 C, BAAB at 5 C.
+  const bool value_valid =
+      operation == EntityOperation::TEMPERATURE_C
+          ? EntityControlPolicy::valid_temperature_c(value, this->min_target_temperature_c(),
+                                                     this->max_target_temperature_c())
+          : EntityControlPolicy::valid(operation, value);
   const CommandAdmission admission =
-      this->lifecycle_.admit(EntityControlPolicy::required_capabilities(operation), EntityControlPolicy::valid(operation, value));
+      this->lifecycle_.admit(EntityControlPolicy::required_capabilities(operation), value_valid);
   if (admission != CommandAdmission::READY) this->log_admission_rejection_(admission);
   return EntityControlPolicy::from_admission(admission);
 }
@@ -373,6 +459,7 @@ void DieselHeaterBLE::try_clock_sync_(uint32_t now) {
   if (!ClockSyncRuntime::minutes_since_midnight(clock_time, minutes_since_midnight)) return;
 
   const ProtocolDriver *driver = this->selection_.driver();
+  if (driver != nullptr && !has_capability(driver->capabilities(), Capability::CLOCK)) return;
   const bool ready = this->lifecycle_.can_publish_state() && this->state_.valid && driver != nullptr;
   const bool delivery_idle = this->delivery_.empty() && this->delivery_.phase() == DeliveryPhase::IDLE;
   if (!this->clock_sync_.should_enqueue(now, ready, delivery_idle, clock_time)) return;
@@ -390,6 +477,9 @@ void DieselHeaterBLE::try_clock_sync_(uint32_t now) {
 bool DieselHeaterBLE::state_matches_current_command_(const HeaterState &state) const {
   const CommandFrame *frame = this->delivery_.current_frame();
   if (frame == nullptr || !state.valid) return false;
+  // BAAB controllers do not echo a command: they answer with a fresh status
+  // frame, so any status after the write acknowledges the pending control.
+  if (state.variant == ProtocolVariant::BAAB_ABBA) return true;
   const AACommand command = static_cast<AACommand>((*frame)[4]);
   const uint16_t wire_value = static_cast<uint16_t>((*frame)[5]) | (static_cast<uint16_t>((*frame)[6]) << 8U);
   switch (command) {
@@ -467,7 +557,24 @@ void DieselHeaterBLE::log_lifecycle_(const char *message) {
   ESP_LOGD(TAG, "%s", message);
 }
 
+void DieselHeaterBLE::on_bluetooth_switch(bool state) {
+  if (state == this->bluetooth_enabled_) return;
+  this->bluetooth_enabled_ = state;
+  if (this->bluetooth_switch_ != nullptr) this->bluetooth_switch_->publish_state(state);
+  if (!state) {
+    ESP_LOGI(TAG, "BLE link switched off; releasing the heater for the phone app");
+    this->clear_connection_state_();
+    this->reenable_pending_ = false;
+    this->parent()->set_enabled(false);
+  } else {
+    ESP_LOGI(TAG, "BLE link switched on; reconnecting");
+    this->reenable_pending_ = true;
+    this->reconnect_at_ms_ = millis() + 2000;
+  }
+}
+
 void DieselHeaterBLE::supervise_link_(uint32_t now) {
+  if (!this->bluetooth_enabled_) return;
   // A reconnect that was requested by the staleness guard: re-enable the client
   // only after the disconnect had time to run, otherwise the stack drops the
   // request and the link stays dead until the next reboot.
@@ -522,6 +629,7 @@ void DieselHeaterBLE::clear_connection_state_() {
 #if defined(USE_ESP32) && defined(USE_SWITCH)
   if (this->power_switch_ != nullptr) this->power_switch_->set_has_state(false);
   if (this->automatic_heating_switch_ != nullptr) this->automatic_heating_switch_->set_has_state(false);
+  if (this->high_altitude_switch_ != nullptr) this->high_altitude_switch_->set_has_state(false);
 #endif
   if (unavailable_entities != 0) this->publish_unavailable_entities_(unavailable_entities);
 }
@@ -616,6 +724,8 @@ void DieselHeaterBLE::update_sensors(const HeaterState &new_state) {
   publish_number_field(this->power_level_number_, new_state.manual_level);
   publish_number_field(this->set_temp_number_, new_state.target_temperature_c);
   publish_number_field(this->temperature_offset_number_, new_state.temperature_offset_c);
+  publish_number_field(this->startup_offset_number_, new_state.startup_offset);
+  publish_number_field(this->shutdown_offset_number_, new_state.shutdown_offset);
 #endif
 
 #if defined(USE_ESP32) && defined(USE_SWITCH)
@@ -626,6 +736,10 @@ void DieselHeaterBLE::update_sensors(const HeaterState &new_state) {
   if (this->automatic_heating_switch_ != nullptr && new_state.automatic_heating_enabled.valid &&
       this->automatic_heating_switch_->state != new_state.automatic_heating_enabled.value) {
     this->automatic_heating_switch_->publish_state(new_state.automatic_heating_enabled.value);
+  }
+  if (this->high_altitude_switch_ != nullptr && new_state.high_altitude_enabled.valid &&
+      this->high_altitude_switch_->state != new_state.high_altitude_enabled.value) {
+    this->high_altitude_switch_->publish_state(new_state.high_altitude_enabled.value);
   }
 #endif
   this->lifecycle_.mark_entities_published();
@@ -675,6 +789,33 @@ EntityCommandResult DieselHeaterBLE::on_automatic_heating_switch(bool state, uin
   return this->dispatch_command_(admission, &batch, transaction_id);
 }
 
+EntityCommandResult DieselHeaterBLE::on_startup_offset_number(float value, uint32_t transaction_id) {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::STARTUP_OFFSET, value);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->startup_offset(this->state_, this->passkey_, static_cast<uint8_t>(value));
+  const uint32_t tag = transaction_id == 0 ? kStartupOffsetDeliveryTag : transaction_id;
+  return this->dispatch_command_(admission, &batch, tag);
+}
+
+EntityCommandResult DieselHeaterBLE::on_shutdown_offset_number(float value, uint32_t transaction_id) {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::SHUTDOWN_OFFSET, value);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->shutdown_offset(this->state_, this->passkey_, static_cast<uint8_t>(value));
+  const uint32_t tag = transaction_id == 0 ? kShutdownOffsetDeliveryTag : transaction_id;
+  return this->dispatch_command_(admission, &batch, tag);
+}
+
+EntityCommandResult DieselHeaterBLE::on_high_altitude_switch(bool state, uint32_t transaction_id) {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::HIGH_ALTITUDE);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->high_altitude(this->state_, this->passkey_, state);
+  const uint32_t tag = transaction_id == 0 ? kHighAltitudeDeliveryTag : transaction_id;
+  return this->dispatch_command_(admission, &batch, tag);
+}
+
 EntityCommandResult DieselHeaterBLE::on_power_switch(bool state, uint32_t transaction_id) {
   const ProtocolDriver *driver = this->selection_.driver();
   const EntityCommandResult admission = this->admit_command_(EntityOperation::POWER);
@@ -716,6 +857,46 @@ EntityCommandResult DieselHeaterBLE::on_temp_down_button_press() {
     return admission == EntityCommandResult::QUEUED ? EntityCommandResult::STATE_UNAVAILABLE : admission;
   }
   return this->on_temp_number(this->state_.target_temperature_c.value - 1.0f);
+}
+
+EntityCommandResult DieselHeaterBLE::on_ventilation_button_press() {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::VENTILATION);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->ventilation(this->state_, this->passkey_);
+  return this->dispatch_command_(admission, &batch, kAuxiliaryDeliveryTag);
+}
+
+EntityCommandResult DieselHeaterBLE::on_temp_unit_c_button_press() {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::TEMPERATURE_UNIT);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->temperature_unit(this->state_, this->passkey_, TemperatureUnit::CELSIUS);
+  return this->dispatch_command_(admission, &batch, kAuxiliaryDeliveryTag);
+}
+
+EntityCommandResult DieselHeaterBLE::on_temp_unit_f_button_press() {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::TEMPERATURE_UNIT);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->temperature_unit(this->state_, this->passkey_, TemperatureUnit::FAHRENHEIT);
+  return this->dispatch_command_(admission, &batch, kAuxiliaryDeliveryTag);
+}
+
+EntityCommandResult DieselHeaterBLE::on_altitude_unit_m_button_press() {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::ALTITUDE_UNIT);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->altitude_unit(this->state_, this->passkey_, AltitudeUnit::METRES);
+  return this->dispatch_command_(admission, &batch, kAuxiliaryDeliveryTag);
+}
+
+EntityCommandResult DieselHeaterBLE::on_altitude_unit_ft_button_press() {
+  const ProtocolDriver *driver = this->selection_.driver();
+  const EntityCommandResult admission = this->admit_command_(EntityOperation::ALTITUDE_UNIT);
+  if (admission != EntityCommandResult::QUEUED) return this->dispatch_command_(admission, nullptr);
+  const CommandBatch batch = driver->altitude_unit(this->state_, this->passkey_, AltitudeUnit::IMPERIAL);
+  return this->dispatch_command_(admission, &batch, kAuxiliaryDeliveryTag);
 }
 #endif
 

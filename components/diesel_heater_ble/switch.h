@@ -27,6 +27,25 @@ class AutomaticHeatingSwitch : public switch_::Switch, public Parented<DieselHea
   void write_state(bool state) override { this->parent_->on_automatic_heating_switch(state); }
 };
 
+// HeaterCC high-altitude mode (command A5, status byte 15).
+class HighAltitudeSwitch : public switch_::Switch, public Parented<DieselHeaterBLE> {
+ public:
+  HighAltitudeSwitch() = default;
+
+ protected:
+  void write_state(bool state) override { this->parent_->on_high_altitude_switch(state); }
+};
+
+// Local gate for the ESP's BLE link: switching it off disconnects the client
+// and keeps it disabled, so the heater can be taken over by the phone app.
+class BluetoothSwitch : public switch_::Switch, public Parented<DieselHeaterBLE> {
+ public:
+  BluetoothSwitch() = default;
+
+ protected:
+  void write_state(bool state) override { this->parent_->on_bluetooth_switch(state); }
+};
+
 }  // namespace diesel_heater_ble
 }  // namespace esphome
 

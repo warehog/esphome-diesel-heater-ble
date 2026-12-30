@@ -337,6 +337,41 @@ void test_tagged_success_events_are_one_per_accepted_operation() {
   assert(!delivery.consume_event(event));
 }
 
+// BAAB has no echo: write completion confirms the frame, so the operation is
+// dequeued without waiting for (and retrying on) an acknowledgement. A single
+// toggle frame must never be written twice.
+void test_write_completion_confirms_protocols_without_echo() {
+  CommandDelivery delivery;
+  FakeClock clock;
+  FakeTransport transport;
+  assert(delivery.enqueue_control(batch({0xA1}), 9) == DeliveryEnqueueResult::QUEUED);
+  tick(delivery, clock, transport);
+  assert(transport.writes.size() == 1 && delivery.has_in_flight_write());
+  clock.now += 5;
+  delivery.on_write_complete(clock.now, true);
+  assert(delivery.awaiting_acknowledgement());
+  delivery.confirm_written();
+  assert(delivery.empty() && delivery.phase() == DeliveryPhase::IDLE);
+  DeliveryEvent event;
+  assert(delivery.consume_event(event) && event.tag == 9 && event.success);
+
+  // Past the ack timeout nothing is re-sent and no failure is reported.
+  clock.now += 5000;
+  tick(delivery, clock, transport);
+  assert(transport.writes.size() == 1);
+  assert(delivery.last_failure() == DeliveryFailure::NONE);
+
+  // A failed write is not confirmed: it still retries or fails normally.
+  CommandDelivery failing;
+  FakeTransport rejecting;
+  rejecting.accept_writes = false;
+  clock.now = 0;
+  assert(failing.enqueue_control(batch({0xA1}), 10) == DeliveryEnqueueResult::QUEUED);
+  tick(failing, clock, rejecting);
+  assert(failing.phase() == DeliveryPhase::IDLE && !failing.empty());  // retry pending
+  assert(rejecting.writes.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -351,5 +386,6 @@ int main() {
   test_terminal_tagged_failure_cancels_later_members_but_keeps_unrelated_work();
   test_tagged_ack_timeout_write_timeout_and_disconnect_each_report_one_failure();
   test_tagged_success_events_are_one_per_accepted_operation();
+  test_write_completion_confirms_protocols_without_echo();
   return 0;
 }
